@@ -111,7 +111,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         try { Save.write(g, saveFile); hasSave = true } catch (e: Exception) { toast = "Saving failed." }
     }
 
-    fun setQuality(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
+    fun changeDetail(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
     fun setBright(b: Float) { brightness = b; settings.brightness = b; prefs.edit().putFloat("bright", b).apply() }
     fun changeQuality(q: Int) { quality = q; settings.quality = q; prefs.edit().putInt("quality", q).apply() }
     fun changeBacking(b: Float) { backing = b; settings.backing = b; prefs.edit().putFloat("backing", b).apply() }

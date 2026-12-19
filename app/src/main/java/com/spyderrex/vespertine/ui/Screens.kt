@@ -657,7 +657,7 @@ private fun SystemTab(vm: GameVM) {
     Text("Characters across the screen. More is sharper; fewer is faster on older phones.", color = Dim, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 6.dp)) {
         for (c in listOf(110, 140, 160, 190, 220)) {
-            OutlinedButton(onClick = { vm.setQuality(c) }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { vm.changeDetail(c) }, modifier = Modifier.weight(1f)) {
                 Text("$c", color = if (vm.cols == c) Gold else Bone, fontSize = 11.sp)
             }
         }
