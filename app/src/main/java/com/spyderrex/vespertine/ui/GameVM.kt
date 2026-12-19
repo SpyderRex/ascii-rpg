@@ -48,6 +48,19 @@ class GameVM(app: Application) : AndroidViewModel(app) {
     var hasSave by mutableStateOf(saveFile.exists())
     var introPage by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
+    var crashReport by mutableStateOf(CrashLog.read())
+
+    fun dismissCrash() { crashReport = null; CrashLog.clear() }
+
+    /** Runs a game action; if something goes wrong it is recorded instead of crashing the app. */
+    private inline fun guard(where: String, block: () -> Unit) {
+        try { block() } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            CrashLog.nonFatal(where, e)
+            crashReport = CrashLog.read()
+            animating = false
+        }
+    }
 
     init {
         settings.cols = cols; settings.brightness = brightness; settings.zoom = zoom
@@ -130,16 +143,17 @@ class GameVM(app: Application) : AndroidViewModel(app) {
 
     private fun canAct() = game != null && mode == Mode.EXPLORE && !animating && battleResult == null
 
-    fun move(rel: Int) { if (!canAct()) return; game!!.step(rel); afterAction() }
+    fun move(rel: Int) = guard("move") { if (canAct()) { game!!.step(rel); afterAction() } }
     fun turnLeft() { if (!canAct()) return; game!!.turnLeft(); sync() }
     fun turnRight() { if (!canAct()) return; game!!.turnRight(); sync() }
 
     /** Stick direction relative to the camera: 0 up (away), 1 right, 2 down (toward), 3 left. */
-    fun stick(rel: Int) {
-        if (!canAct()) return
-        val g = game!!
-        g.walk((g.camDir + rel) % 4)
-        afterAction()
+    fun stick(rel: Int) = guard("walk") {
+        if (canAct()) {
+            val g = game!!
+            g.walk((g.camDir + rel) % 4)
+            afterAction()
+        }
     }
 
     /** Spin the camera a quarter turn; works while exploring. */
@@ -148,7 +162,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         if (g.battle != null) return
         g.rotateCam(delta); sync()
     }
-    fun interact() { if (!canAct()) return; game!!.interact(); afterAction() }
+    fun interact() = guard("interact") { if (canAct()) { game!!.interact(); afterAction() } }
 
     private fun afterAction() {
         sync()
@@ -156,16 +170,14 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         if (g.battle != null) onBattleStart()
     }
 
-    fun choose(i: Int) {
-        val g = game ?: return
-        val d = g.dialogue ?: return
-        d.choices.getOrNull(i)?.action?.invoke()
-        afterAction()
+    fun choose(i: Int) = guard("dialogue") {
+        val d = game?.dialogue
+        if (d != null) { d.choices.getOrNull(i)?.action?.invoke(); afterAction() }
     }
 
-    fun closeShop() { game?.closeShop(); mode = Mode.EXPLORE; sync() }
+    fun closeShop() = guard("shop") { game?.closeShop(); mode = Mode.EXPLORE; sync() }
 
-    fun choosePerk(p: Perk) { game?.choosePerk(p); sync() }
+    fun choosePerk(p: Perk) = guard("perk") { game?.choosePerk(p); sync() }
 
     // ------------------------------------------------------------------ battle
     private fun onBattleStart() {
@@ -203,7 +215,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         val b = g.battle ?: return
         if (animating || b.phase != Battle.Phase.PLAYER) return
         animating = true
-        viewModelScope.launch {
+        viewModelScope.launch { guard("battle") {
             val ev = action(b)
             if (ev.isEmpty() && b.phase == Battle.Phase.PLAYER) { animating = false; refresh(); return@launch }
             play(ev); refresh()
@@ -239,7 +251,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
             }
             animating = false
             refresh()
-        }
+        } }
     }
 
     fun attack() = act { it.attack() }
@@ -248,7 +260,9 @@ class GameVM(app: Application) : AndroidViewModel(app) {
     fun defend() = act { it.defend() }
     fun flee() = act { it.flee() }
 
-    fun dismissResult() {
+    fun dismissResult() = guard("result") { dismissResultInner() }
+
+    private fun dismissResultInner() {
         battleResult = null
         val g = game ?: return
         if (g.ending == "choice") { mode = Mode.ENDING; refresh(); return }

@@ -173,31 +173,41 @@ class Director {
         return if (blocked(-1f) < blocked(1f)) -1f else 1f
     }
 
-    @Volatile private var building = Int.MIN_VALUE
-    @Volatile private var built: Pair<Int, WorldMesh>? = null
+    private val meshLock = Any()
+    private var building = Int.MIN_VALUE          // key being built, guarded by meshLock
+    private val ready = HashMap<Int, WorldMesh>()   // finished meshes, guarded by meshLock
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "mesh").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     /** True while a new area is being built and nothing of it can be shown yet. */
     @Volatile var loadingArea = false
+    @Volatile var lastMeshError: Throwable? = null
 
     /** Meshes are built on a worker thread so the screen never freezes; the old one shows until the new one is ready. */
     fun ensureMesh(): WorldMesh? {
         val s = snap ?: return null
-        built?.let { (k, m) ->
-            if (k == s.mapKey) {
-                val sameLevel = mesh != null && meshKey / 1000 == k / 1000
-                mesh = m; meshKey = k; built = null
+        val key = s.mapKey
+        if (key != meshKey) {
+            var got: WorldMesh? = null
+            synchronized(meshLock) {
+                got = ready.remove(key)
+                if (got == null && building != key) {
+                    building = key
+                    val map = s.map
+                    worker.execute {
+                        val m = try { WorldMesh(map) } catch (e: Throwable) { lastMeshError = e; e.printStackTrace(); null }
+                        synchronized(meshLock) {
+                            if (m != null) { ready.clear(); ready[key] = m }
+                            if (building == key) building = Int.MIN_VALUE
+                        }
+                    }
+                }
+            }
+            got?.let { m ->
+                val sameLevel = mesh != null && meshKey / 1000 == key / 1000
+                mesh = m; meshKey = key
                 if (!sameLevel) { states.clear(); camInit = false }
-            } else if (k != building) built = null
-        }
-        if (s.mapKey != meshKey && building != s.mapKey) {
-            val key = s.mapKey; val map = s.map
-            building = key
-            worker.execute {
-                val m = try { WorldMesh(map) } catch (e: Exception) { null }
-                if (m != null && building == key) built = key to m
             }
         }
-        val usable = mesh != null && meshKey / 1000 == s.mapKey / 1000
+        val usable = mesh != null && meshKey / 1000 == key / 1000
         loadingArea = !usable
         return if (usable) mesh else null
     }

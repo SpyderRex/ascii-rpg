@@ -12,8 +12,8 @@ android {
         applicationId = "com.spyderrex.vespertine"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
     }
 
     // One fixed key so every new APK installs over the previous one.

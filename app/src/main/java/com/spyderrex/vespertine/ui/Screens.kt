@@ -159,6 +159,7 @@ fun App(vm: GameVM) {
                 Text(msg, color = Bone, modifier = Modifier.background(Panel2, RoundedCornerShape(8.dp)).padding(12.dp))
             }
         }
+        vm.crashReport?.let { CrashCard(vm, it) }
         if (vm.loading) Box(Modifier.fillMaxSize().background(Color(0xCC000000)).blockTouches(), contentAlignment = Alignment.Center) {
             Text("The island remembers itself...", color = Dim, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic)
         }
@@ -172,6 +173,30 @@ private fun Modifier.swipes(vm: GameVM): Modifier = this.pointerInput(Unit) {
         onDrag = { change, amount -> change.consume(); dx += amount.x },
         onDragEnd = { if (abs(dx) > 80) vm.rotateCamera(if (dx > 0) 1 else -1) },
     )
+}
+
+@Composable
+private fun CrashCard(vm: GameVM, report: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Box(Modifier.fillMaxSize().background(Color(0xCC000000)).blockTouches(), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth(0.8f).fillMaxHeight(0.85f).background(Panel, RoundedCornerShape(12.dp)).border(1.dp, Blood, RoundedCornerShape(12.dp)).padding(14.dp)) {
+            Text("Something went wrong last time", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Tap Copy and paste this to Claude so it can be fixed.", color = Dim, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f).fillMaxWidth().background(Color.Black).padding(8.dp).verticalScroll(rememberScrollState())) {
+                Text(report, color = Bone, fontSize = 10.sp, fontFamily = FontFamily.Monospace, lineHeight = 12.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Vespertine crash", report))
+                    vm.toast = "Copied."
+                }) { Text("Copy") }
+                OutlinedButton(onClick = { vm.dismissCrash() }) { Text("Dismiss", color = Bone) }
+            }
+        }
+    }
 }
 
 // ===================================================================== title & intro

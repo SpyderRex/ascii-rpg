@@ -15,6 +15,7 @@ class MainActivity : ComponentActivity() {
     private val vm: GameVM by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.spyderrex.vespertine.ui.CrashLog.install(applicationContext)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {

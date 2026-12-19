@@ -42,6 +42,7 @@ class RenderSettings {
     @Volatile var backing = 0.22f
     /** What the automatic mode settled on, for display. */
     @Volatile var activeLevel = "fast"
+    @Volatile var errors = 0
 }
 
 /** The game view: a GLES 3.0 surface that draws the world as ASCII. */
@@ -357,6 +358,15 @@ class AsciiRenderer(private val director: Director, private val settings: Render
 
     // ================================================================ frame
     override fun onDrawFrame(gl: GL10?) {
+        try { drawFrame() } catch (e: Throwable) {
+            // record it and keep going rather than taking the whole game down
+            com.spyderrex.vespertine.ui.CrashLog.nonFatal("renderer", e)
+            settings.errors++
+            try { glBindFramebuffer(GL_FRAMEBUFFER, 0); glDisable(GL_BLEND); glDepthMask(true); disable(7) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun drawFrame() {
         val now = System.nanoTime()
         val dt = min(0.1f, (now - last) / 1e9f)
         last = now
