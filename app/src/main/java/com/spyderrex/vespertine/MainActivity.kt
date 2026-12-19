@@ -21,12 +21,11 @@ class MainActivity : ComponentActivity() {
             VespertineTheme {
                 BackHandler(enabled = vm.mode != Mode.TITLE) {
                     when (vm.mode) {
-                        Mode.MENU -> { vm.mode = Mode.EXPLORE; vm.refresh() }
+                        Mode.MENU -> { vm.mode = Mode.EXPLORE; vm.sync() }
                         Mode.SHOP -> vm.closeShop()
                         Mode.HELP -> vm.mode = if (vm.game != null) Mode.MENU else Mode.TITLE
-                        Mode.EXPLORE -> if (vm.game?.battle == null && vm.battleResult == null) vm.mode = Mode.MENU
-                        Mode.ENDING -> {}
-                        Mode.TITLE -> {}
+                        Mode.EXPLORE -> if (vm.game?.battle == null && vm.battleResult == null && vm.game?.dialogue == null) vm.mode = Mode.MENU
+                        else -> {}
                     }
                 }
                 App(vm)

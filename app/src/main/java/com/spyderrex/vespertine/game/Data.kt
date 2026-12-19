@@ -196,6 +196,12 @@ val ITEMS: Map<String, Item> = listOf(
     Item("ring", "The Drowned Ring", ItemType.CHARM, 2, 0, "+3 Vigor. It is still cold.", vigor = 3),
     Item("wickname", "Wick of a Name", ItemType.CHARM, 3, 0, "+2 Will, +2 Grace.", will = 2, grace = 2),
     Item("reeve", "Reeve's Badge", ItemType.CHARM, 4, 0, "+3 Might, +2 Vigor.", might = 3, vigor = 2),
+    Item("vestment", "Cantor's Vestment", ItemType.ARMOR, 5, 0, "Still hums with the last note of the choir.", power = 20, will = 2),
+    Item("bellbreaker", "Bellbreaker", ItemType.WEAPON, 5, 0, "Forged from Ash Hearts. It wants to ring.", power = 34),
+    Item("odoblessing", "Odo's Candle", ItemType.CHARM, 3, 0, "+3 Will. A ghost's thanks.", will = 3),
+    Item("heart", "Ash Heart", ItemType.KEY, 4, 0, "Still warm. Ember the Hermit wants these."),
+    Item("tallow3", "Saint's Tallow", ItemType.CONSUMABLE, 5, 110, "Restores 300 HP.", power = 300),
+    Item("wine2", "Old Grave Wine", ItemType.CONSUMABLE, 4, 60, "Restores 40 Will.", power = 40),
 ).associateBy { it.id }
 
 // ------------------------------------------------------------------ skills (Inks)
@@ -209,6 +215,7 @@ enum class SkillId(
     HUSH("Hush", 6, 7, "Press a finger to their lips: Stun for a turn (bosses may resist)."),
     UNNAME("Unname", 10, 10, "Speak the thing it forgot it was: triple damage to a Hollow."),
     REQUIEM("Requiem", 14, 14, "Sing them to rest: huge damage that grows with their wounds."),
+    REMEMBER("Remember", 8, 99, "Grandmother Tallow's secret ink: heal half your HP and wash away every affliction."),
 }
 
 // ------------------------------------------------------------------ tongues
@@ -241,4 +248,44 @@ val LORE_STONES = listOf(
     "Carved in the cairn: 'Saint Vesper rang the Bell first. She asked to be its clapper when she died.'",
     "Carved in the cairn: 'If the Bell is silenced, everything returns. Everything. Even the war.'",
     "Carved in the cairn: 'Five refused it. Their grief made them terrible and true.'",
+)
+
+
+// ------------------------------------------------------------------ perks (one per level-up)
+enum class Perk(val title: String, val desc: String) {
+    STRENGTH("Grave-Strength", "+3 Might."),
+    HIDE("Thick Hide", "+4 Grace."),
+    BLOOD("Old Blood", "+15% maximum HP."),
+    INKWELL("Inkwell", "+8 maximum Will."),
+    LANTERN("Lantern-Bearer", "Dread rises half as fast."),
+    VAMPIRE("Vampiric Hook", "Heal 10% of the damage your attacks deal."),
+    EXECUTE("Executioner", "+40% damage to enemies below 30% HP."),
+    SECOND("Second Wind", "Once per battle, survive a killing blow with 1 HP."),
+    MERCHANT("Merchant's Eye", "Shops charge you 20% less."),
+    ROBBER("Grave Robber", "Chests give 50% more silver."),
+    DEAF("Bell-Deaf", "You cannot be Stunned."),
+    EMBER("Ember Soul", "Your attacks have a 20% chance to Burn."),
+    HUNTER("Hollow Hunter", "+20% Echoes from every kill."),
+    THORNS("Thorned", "Enemies that strike you take 20% of the damage back."),
+    STITCH("Stitched Flesh", "Regain 1 HP every step you take."),
+    WARDWEAVER("Ward-Weaver", "Mourning Ward absorbs twice as much."),
+    LITANY("Litany", "Every Ink costs 1 less Will."),
+    BLOODLET("Bloodletter", "Bleeding you inflict hurts twice as much."),
+    SWIFT("Swift Grief", "15% chance to act again immediately after attacking."),
+    PILGRIM("Pilgrim's Feet", "Fleeing always succeeds."),
+}
+
+/** What carrying a Mourner's grief gives you (instead of granting them rest). */
+val GRIEF_BOONS = listOf(
+    "Brine Heart: +25% maximum HP.",
+    "Undying Flame: every hit has a 25% chance to Burn.",
+    "General's Resolve: +6 Might.",
+    "Seven Voices: Inks cost 2 less Will.",
+    "Mother's Watch: heal 5% of your HP every turn in battle.",
+)
+
+val INTRO_PAGES = listOf(
+    "Three hundred years ago, the city of Mourncairn could no longer bear its grief.\n\nThe Bellwrights melted the bones of the mourned into a bell, and hung it in the Belfry of Saint Vesper.",
+    "Every dusk it tolls once, and the world forgets something. A name. A colour. A city. A lullaby.\n\nThey call it mercy.\n\nBut nothing forgotten truly goes. It curdles into Hollows, shaped like the absence of what was lost.",
+    "Five mourners refused the Bell. They held on to their dead so hard that grief remade them. Each now guards a Tongue of the Bell's clapper, deep beneath the island.\n\nYou are the Unrung. You have no voice. You have no name.\n\nYou are climbing out of a grave.",
 )

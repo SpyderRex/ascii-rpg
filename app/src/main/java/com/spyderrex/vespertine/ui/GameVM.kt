@@ -3,71 +3,102 @@ package com.spyderrex.vespertine.ui
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.spyderrex.vespertine.engine.Creatures
-import com.spyderrex.vespertine.engine.Floors
-import com.spyderrex.vespertine.engine.RSprite
+import com.spyderrex.vespertine.engine.Director
 import com.spyderrex.vespertine.game.BEvent
 import com.spyderrex.vespertine.game.Battle
 import com.spyderrex.vespertine.game.Game
-import com.spyderrex.vespertine.game.Region
+import com.spyderrex.vespertine.game.Perk
 import com.spyderrex.vespertine.game.SkillId
+import com.spyderrex.vespertine.gl.RenderSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
 
-enum class Mode { TITLE, EXPLORE, MENU, SHOP, ENDING, HELP }
+enum class Mode { TITLE, INTRO, EXPLORE, MENU, SHOP, ENDING, HELP }
 
 class GameVM(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("vespertine", Context.MODE_PRIVATE)
-    private val saveFile = File(app.filesDir, "save.json")
-    val render = RenderState()
+    private val saveFile = File(app.filesDir, "save2.json")
+    val director = Director()
+    val settings = RenderSettings()
+
     var game: Game? = null
         private set
+    private var backdrop: Game? = null
 
     var mode by mutableStateOf(Mode.TITLE)
-    var tick by mutableIntStateOf(0)                 // bump to recompose
+    var tick by mutableIntStateOf(0)
     var animating by mutableStateOf(false)
     var battleResult by mutableStateOf<List<String>?>(null)
     var toast by mutableStateOf<String?>(null)
-    var cols by mutableIntStateOf(prefs.getInt("cols", 60))
+    var cols by mutableIntStateOf(prefs.getInt("cols2", 160))
+    var brightness by mutableFloatStateOf(prefs.getFloat("bright", 1f))
+    var zoom by mutableFloatStateOf(prefs.getFloat("zoom", 1f))
     var hasSave by mutableStateOf(saveFile.exists())
+    var introPage by mutableIntStateOf(0)
+    var loading by mutableStateOf(false)
 
     init {
-        render.cols = cols
-        render.scene = RenderState.Scene.TITLE
-        render.model = Creatures.VEILED_MOTHER
+        settings.cols = cols; settings.brightness = brightness; settings.zoom = zoom
+        viewModelScope.launch {
+            val g = withContext(Dispatchers.Default) {
+                Game(77).also { val v = it.world.villages[0]; it.px = v.x - 1; it.py = v.y + 3; it.facing = 0; it.turn = 160 }
+            }
+            backdrop = g
+            if (game == null) director.snap = g.snapshot()
+        }
     }
 
     fun refresh() { tick++ }
 
     // ------------------------------------------------------------------ title
     fun newGame() {
-        val g = Game(Random.nextInt(1, 999_999))
-        game = g
-        battleResult = null
-        enterExplore(snap = true)
-        save()
+        if (loading) return
+        loading = true
+        viewModelScope.launch {
+            val g = withContext(Dispatchers.Default) { Game(Random.nextInt(1, 999_999)) }
+            game = g
+            battleResult = null
+            introPage = 0
+            loading = false
+            mode = Mode.INTRO
+            sync()
+            save()
+        }
+    }
+
+    fun nextIntro(pages: Int) {
+        if (introPage < pages - 1) introPage++ else { mode = Mode.EXPLORE; sync() }
     }
 
     fun continueGame() {
-        val g = Save.read(saveFile)
-        if (g == null) { toast = "The save could not be read."; return }
-        game = g
-        battleResult = null
-        enterExplore(snap = true)
+        if (loading) return
+        loading = true
+        viewModelScope.launch {
+            val g = withContext(Dispatchers.Default) { Save.read(saveFile) }
+            loading = false
+            if (g == null) { toast = "The save could not be read."; return@launch }
+            game = g
+            battleResult = null
+            mode = Mode.EXPLORE
+            sync()
+        }
     }
 
     fun toTitle() {
         game?.let { if (it.battle == null && it.ending == null) save() }
+        game = null
         mode = Mode.TITLE
-        render.scene = RenderState.Scene.TITLE
-        render.model = Creatures.VEILED_MOTHER
+        backdrop?.let { director.snap = it.snapshot() }
         hasSave = saveFile.exists()
         refresh()
     }
@@ -77,91 +108,70 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         try { Save.write(g, saveFile); hasSave = true } catch (e: Exception) { toast = "Saving failed." }
     }
 
-    fun setQuality(c: Int) {
-        cols = c; render.cols = c
-        prefs.edit().putInt("cols", c).apply()
-    }
+    fun setQuality(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
+    fun setBright(b: Float) { brightness = b; settings.brightness = b; prefs.edit().putFloat("bright", b).apply() }
+    fun setZoom(z: Float) { zoom = z; settings.zoom = z; prefs.edit().putFloat("zoom", z).apply() }
 
     // ------------------------------------------------------------------ exploring
-    private fun enterExplore(snap: Boolean = false) {
-        val g = game ?: return
-        mode = Mode.EXPLORE
-        render.world = g.world
-        render.scene = RenderState.Scene.EXPLORE
-        sync(snap)
-    }
-
-    private val spriteBuf = ArrayList<RSprite>()
-
     /** Push the game state to the renderer and the UI. */
-    fun sync(snap: Boolean = false) {
+    fun sync() {
         val g = game ?: return
-        render.targetX = g.px + 0.5f
-        render.targetY = g.py + 0.5f
-        render.targetAngle = g.angleFor(g.facing)
-        if (snap) render.snapCamera = true
-        g.sprites(spriteBuf)
-        render.sprites = ArrayList(spriteBuf)
-        g.lighting(render.lighting)
-        if ("save_request" in g.flags) { g.flags.remove("save_request"); save() }
-        if (g.battle != null && render.scene != RenderState.Scene.BATTLE) enterBattle()
+        director.snap = g.snapshot()
+        if ("save_request" in g.flags) { g.flags.remove("save_request"); save(); toast = "Saved at the shrine." }
         if (g.ending != null && g.ending != "choice") mode = Mode.ENDING
+        if (g.shop != null && mode == Mode.EXPLORE) mode = Mode.SHOP
         refresh()
     }
 
-    fun move(rel: Int) { val g = game ?: return; if (animating) return; g.step(rel); sync() }
-    fun turnLeft() { game?.turnLeft(); sync() }
-    fun turnRight() { game?.turnRight(); sync() }
-    fun interact() { game?.interact(); sync() }
+    private fun canAct() = game != null && mode == Mode.EXPLORE && !animating && battleResult == null
+
+    fun move(rel: Int) { if (!canAct()) return; game!!.step(rel); afterAction() }
+    fun turnLeft() { if (!canAct()) return; game!!.turnLeft(); sync() }
+    fun turnRight() { if (!canAct()) return; game!!.turnRight(); sync() }
+    fun interact() { if (!canAct()) return; game!!.interact(); afterAction() }
+
+    private fun afterAction() {
+        sync()
+        val g = game ?: return
+        if (g.battle != null) onBattleStart()
+    }
 
     fun choose(i: Int) {
-        val d = game?.dialogue ?: return
+        val g = game ?: return
+        val d = g.dialogue ?: return
         d.choices.getOrNull(i)?.action?.invoke()
-        if (game?.shop != null) mode = Mode.SHOP
-        sync()
+        afterAction()
     }
 
     fun closeShop() { game?.closeShop(); mode = Mode.EXPLORE; sync() }
 
+    fun choosePerk(p: Perk) { game?.choosePerk(p); sync() }
+
     // ------------------------------------------------------------------ battle
-    private fun enterBattle() {
+    private fun onBattleStart() {
         val g = game ?: return
-        val b = g.battle ?: return
-        render.model = if (b.isBoss) Creatures.BOSSES[b.model] else Creatures.SPECIES[b.model]
-        val r = g.world.regionAt(g.px, g.py)
-        val bd = render.backdrop
-        when (r) {
-            Region.SALTGRAVE -> { bd.floorR = 0.12f; bd.floorG = 0.13f; bd.floorB = 0.12f; bd.fogR = 0.03f; bd.fogG = 0.045f; bd.fogB = 0.05f; bd.floorStyle = Floors.MARSH }
-            Region.CANDLEWOOD -> { bd.floorR = 0.16f; bd.floorG = 0.12f; bd.floorB = 0.07f; bd.fogR = 0.06f; bd.fogG = 0.035f; bd.fogB = 0.02f; bd.floorStyle = Floors.WAX }
-            Region.OSSUARY -> { bd.floorR = 0.16f; bd.floorG = 0.15f; bd.floorB = 0.12f; bd.fogR = 0.04f; bd.fogG = 0.04f; bd.fogB = 0.035f; bd.floorStyle = Floors.BONE }
-            Region.ASHEN -> { bd.floorR = 0.12f; bd.floorG = 0.1f; bd.floorB = 0.09f; bd.fogR = 0.07f; bd.fogG = 0.04f; bd.fogB = 0.03f; bd.floorStyle = Floors.ASH }
-            else -> { bd.floorR = 0.1f; bd.floorG = 0.1f; bd.floorB = 0.12f; bd.fogR = 0.035f; bd.fogG = 0.035f; bd.fogB = 0.05f; bd.floorStyle = Floors.STONE }
-        }
-        render.deathAt = -10f
-        render.scene = RenderState.Scene.BATTLE
+        val e = g.battleEntity ?: return
+        director.trigger(e.id, "text:!")
         refresh()
     }
 
     private fun play(events: List<BEvent>) {
-        val now = render.now
+        val g = game ?: return
+        val pid = g.playerId
+        val eid = g.battleEntity?.id ?: return
         for (e in events) {
             when (e.kind) {
                 BEvent.Kind.ENEMY_HIT -> {
-                    render.hurtAt = now
-                    render.floaters.add(Floater((if (e.crit) "*${e.amount}*" else "${e.amount}"), 0.5f + (Random.nextFloat() - 0.5f) * 0.2f, 0.35f,
-                        if (e.crit) 0xFFFFE070.toInt() else 0xFFFFFFFF.toInt(), 1.1f, -3f))
-                    for (k in 0 until 6) render.floaters.add(Floater(listOf("*", "+", "'", "`", ".")[k % 5], 0.5f + (Random.nextFloat() - 0.5f) * 0.3f,
-                        0.45f + (Random.nextFloat() - 0.5f) * 0.3f, 0xFFFFF0B0.toInt(), 0.4f, -2f))
+                    director.trigger(pid, "attack")
+                    director.trigger(eid, "hurt")
+                    director.trigger(eid, if (e.crit) "crit:${e.amount}!" else "dmg:${e.amount}")
                 }
-                BEvent.Kind.PLAYER_HIT -> {
-                    render.shakeAt = now; render.redAt = now
-                    render.floaters.add(Floater("-${e.amount}", 0.5f, 0.85f, 0xFFFF5555.toInt(), 1.1f, -2f))
-                }
-                BEvent.Kind.ENEMY_HEAL -> render.floaters.add(Floater("+${e.amount}", 0.5f, 0.3f, 0xFF77DD88.toInt(), 1f))
-                BEvent.Kind.PLAYER_HEAL -> render.floaters.add(Floater("+${e.amount}", 0.5f, 0.8f, 0xFF77DD88.toInt(), 1f))
-                BEvent.Kind.MISS -> render.floaters.add(Floater("miss", 0.5f, 0.8f, 0xFFAAAAAA.toInt(), 0.9f))
-                BEvent.Kind.ENEMY_ACTS -> render.attackAt = now
-                BEvent.Kind.CAST -> { render.castAt = now; render.floaters.add(Floater(e.text, 0.5f, 0.9f, 0xFF9FC0FF.toInt(), 1.2f, -3f)) }
+                BEvent.Kind.PLAYER_HIT -> { director.trigger(pid, "hurt"); director.trigger(pid, "hit:-${e.amount}") }
+                BEvent.Kind.ENEMY_HEAL -> director.trigger(eid, "heal:+${e.amount}")
+                BEvent.Kind.PLAYER_HEAL -> director.trigger(pid, "heal:+${e.amount}")
+                BEvent.Kind.MISS -> director.trigger(pid, "text:miss")
+                BEvent.Kind.ENEMY_ACTS -> director.trigger(eid, "attack")
+                BEvent.Kind.CAST -> { director.trigger(pid, "cast"); if (e.text.isNotEmpty()) director.trigger(pid, "text:${e.text}") }
                 BEvent.Kind.TEXT -> {}
             }
         }
@@ -177,37 +187,34 @@ class GameVM(app: Application) : AndroidViewModel(app) {
             val ev = action(b)
             if (ev.isEmpty() && b.phase == Battle.Phase.PLAYER) { animating = false; refresh(); return@launch }
             play(ev); refresh()
-            delay(if (ev.any { it.kind == BEvent.Kind.CAST }) 700 else 480)
-            // enemy turns (more than one if the player is stunned)
+            delay(if (ev.any { it.kind == BEvent.Kind.CAST }) 750 else 560)
             var guard = 0
             while (b.phase == Battle.Phase.ENEMY && guard++ < 4) {
-                delay(250)
+                delay(220)
                 val ev2 = b.enemyTurn()
                 val acts = ev2.indexOfFirst { it.kind == BEvent.Kind.ENEMY_ACTS }
                 if (acts >= 0) {
                     play(ev2.subList(0, acts + 1)); refresh()
-                    delay(330)
+                    delay(360)
                     play(ev2.subList(acts + 1, ev2.size))
                 } else play(ev2)
                 refresh()
-                delay(520)
+                delay(560)
             }
             when (b.phase) {
                 Battle.Phase.WON -> {
-                    render.deathAt = render.now
+                    g.battleEntity?.let { director.trigger(it.id, "death") }
                     delay(1500)
                     battleResult = g.finishBattle()
+                    sync()
                 }
                 Battle.Phase.LOST -> {
-                    delay(600)
-                    render.scene = RenderState.Scene.BLACK
-                    delay(700)
+                    director.trigger(g.playerId, "death")
+                    delay(1400)
                     battleResult = g.finishBattle()
+                    sync()
                 }
-                Battle.Phase.FLED -> {
-                    g.finishBattle()
-                    leaveBattle()
-                }
+                Battle.Phase.FLED -> { g.finishBattle(); sync(); save() }
                 else -> {}
             }
             animating = false
@@ -223,26 +230,18 @@ class GameVM(app: Application) : AndroidViewModel(app) {
 
     fun dismissResult() {
         battleResult = null
-        leaveBattle()
-    }
-
-    private fun leaveBattle() {
         val g = game ?: return
-        if (g.ending == "choice") {
-            render.scene = RenderState.Scene.BATTLE
-            render.model = Creatures.VESPER
-            render.deathAt = render.now
-            mode = Mode.ENDING
-            refresh(); return
-        }
-        enterExplore(snap = true)
+        if (g.ending == "choice") { mode = Mode.ENDING; refresh(); return }
+        if (g.pendingMourner >= 0 && g.dialogue == null) g.dialogue = g.mournerChoice()
+        sync()
         save()
     }
 
-    fun chooseEnding(silence: Boolean) {
-        game?.chooseEnding(silence)
+    fun chooseEnding(which: String) {
+        game?.chooseEnding(which)
         try { saveFile.delete() } catch (_: Exception) {}
         hasSave = false
+        mode = Mode.ENDING
         refresh()
     }
 }

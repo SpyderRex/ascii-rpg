@@ -1,9 +1,10 @@
 package com.spyderrex.vespertine.game
 
+import com.spyderrex.vespertine.engine.Building
 import com.spyderrex.vespertine.engine.Floors
+import com.spyderrex.vespertine.engine.MapData
 import com.spyderrex.vespertine.engine.Noise
-import com.spyderrex.vespertine.engine.RenderWorld
-import com.spyderrex.vespertine.engine.Sprites
+import com.spyderrex.vespertine.engine.Props
 import com.spyderrex.vespertine.engine.Walls
 import kotlin.math.PI
 import kotlin.math.abs
@@ -19,9 +20,11 @@ class Village(val name: String, val x: Int, val y: Int, val region: Region)
 class Lair(val boss: Int, val x: Int, val y: Int, val region: Region)
 
 /** The island of Mourncairn. Deterministic from its seed. */
-class World(val seed: Int) : RenderWorld {
+class World(override val seed: Int) : MapData {
     override val width = 96
     override val height = 96
+    override val outdoor = true
+    override val buildings = mutableListOf<Building>()
     val cx = 48
     val cy = 48
     val walls = IntArray(width * height)
@@ -37,13 +40,20 @@ class World(val seed: Int) : RenderWorld {
 
     override fun wall(x: Int, y: Int) = walls[y * width + x]
     override fun floor(x: Int, y: Int) = floors[y * width + x]
+    override fun prop(x: Int, y: Int) = props[y * width + x]
+    override fun ground(x: Float, z: Float): Float {
+        val d = dist(x.toInt(), z.toInt(), cx, cy)
+        val flat = if (d < 12f) 0f else ((d - 12f) / 6f).coerceIn(0f, 1f)
+        return ((Noise.fbm(x * 0.07f, z * 0.07f, 3, seed + 77) - 0.45f) * 1.6f + (Noise.value(x * 0.5f, z * 0.5f, seed) - 0.5f) * 0.12f) * flat
+    }
+    var doorX = 0; var doorY = 0
     fun inside(x: Int, y: Int) = x in 0 until width && y in 0 until height
     fun regionAt(x: Int, y: Int): Region = Region.entries[regions[y * width + x]]
 
     fun walkable(x: Int, y: Int): Boolean {
         if (!inside(x, y)) return false
         val i = y * width + x
-        if (walls[i] != 0 || props[i] != 0) return false
+        if (walls[i] != 0 || Props.blocks(props[i])) return false
         val f = floors[i]
         return f != Floors.WATER && f != Floors.SEA
     }
@@ -104,30 +114,40 @@ class World(val seed: Int) : RenderWorld {
             val h = Noise.hash(x, y, seed)
             when (r) {
                 Region.SALTGRAVE -> when {
-                    h < 0.035f -> props[i] = Sprites.GRAVE
-                    h < 0.06f -> props[i] = Sprites.REED
-                    h < 0.07f -> props[i] = Sprites.TREE_DEAD
-                    h < 0.075f -> walls[i] = Walls.SALT
+                    h < 0.035f -> props[i] = Props.GRAVE
+                    h < 0.075f -> props[i] = Props.REED
+                    h < 0.085f -> props[i] = Props.DEAD_TREE
+                    h < 0.09f -> walls[i] = Walls.SALT
+                    h < 0.1f -> props[i] = Props.COFFIN
+                    h < 0.11f && Noise.value(x * 0.2f, y * 0.2f, seed + 4) > 0.55f -> props[i] = Props.CYPRESS
                 }
                 Region.CANDLEWOOD -> when {
-                    h < 0.09f -> props[i] = Sprites.TREE_WAX
-                    h < 0.13f -> props[i] = Sprites.TREE_DEAD
-                    h < 0.135f -> walls[i] = Walls.WAX
+                    h < 0.08f -> props[i] = Props.WAX_TREE
+                    h < 0.15f -> props[i] = if (Noise.value(x * 0.15f, y * 0.15f, seed + 8) > 0.5f) Props.CYPRESS else Props.DEAD_TREE
+                    h < 0.155f -> walls[i] = Walls.WAX
+                    h < 0.17f -> props[i] = Props.MUSHROOM
+                    h < 0.18f -> props[i] = Props.CANDLES
+                    h < 0.19f -> props[i] = Props.BUSH
                 }
                 Region.OSSUARY -> when {
-                    h < 0.025f -> props[i] = Sprites.RIB
-                    h < 0.06f -> props[i] = Sprites.GRAVE
-                    h < 0.07f -> walls[i] = Walls.BONE
+                    h < 0.02f -> props[i] = Props.RIB
+                    h < 0.055f -> props[i] = Props.GRAVE
+                    h < 0.065f -> walls[i] = Walls.BONE
+                    h < 0.09f -> props[i] = Props.BONES
+                    h < 0.095f -> props[i] = Props.DEAD_TREE
                 }
                 Region.ASHEN -> when {
-                    h < 0.03f -> props[i] = Sprites.ROCK
-                    h < 0.045f -> props[i] = Sprites.TREE_DEAD
-                    h < 0.05f -> walls[i] = Walls.RUIN
+                    h < 0.03f -> props[i] = Props.ROCK
+                    h < 0.05f -> props[i] = Props.DEAD_TREE
+                    h < 0.055f -> walls[i] = Walls.RUIN
+                    h < 0.06f -> props[i] = Props.BONES
                 }
                 Region.CATHEDRAL -> when {
-                    h < 0.03f -> props[i] = Sprites.GRAVE
-                    h < 0.045f -> props[i] = Sprites.TREE_DEAD
-                    h < 0.05f -> props[i] = Sprites.ROCK
+                    h < 0.035f -> props[i] = Props.GRAVE
+                    h < 0.09f -> props[i] = Props.CYPRESS
+                    h < 0.1f -> props[i] = Props.STATUE
+                    h < 0.11f -> props[i] = Props.BUSH
+                    h < 0.115f -> props[i] = Props.PILLAR
                 }
                 else -> {}
             }
@@ -142,20 +162,24 @@ class World(val seed: Int) : RenderWorld {
             ruinBlock(px, py)
         }
 
-        // ---- the Belfry: tower ring + outer wall with a sealed gate to the south
+        // ---- the Belfry: a solid tower with a door to the south, inside an outer wall with a sealed gate
         for (y in cy - 11..cy + 11) for (x in cx - 11..cx + 11) {
             val d = dist(x, y, cx, cy)
             val i = y * width + x
             props[i] = 0
-            if (d < 10.5f) { walls[i] = 0; floors[i] = Floors.STONE }
-            if (d in 2.6f..3.9f) walls[i] = Walls.TOWER
+            if (d < 10.5f) { walls[i] = 0; floors[i] = if (d < 7.5f) Floors.STONE else Floors.GRASS }
+            if (d < 3.9f) walls[i] = Walls.TOWER
             if (d in 8.6f..9.6f) walls[i] = Walls.STONE
         }
-        // door into the tower from the south, gate in the outer wall
-        for (y in cy + 2..cy + 4) walls[y * width + cx] = 0
+        buildings.add(Building(Building.TOWER, cx - 4, cy - 4, 8, 8))
+        doorX = cx; doorY = cy + 4
+        walls[doorY * width + doorX] = 0
+        walls[(cy + 3) * width + cx] = Walls.TOWER
         gateX = cx; gateY = cy + 9
         for (y in cy + 8..cy + 10) walls[y * width + cx] = 0
         walls[gateY * width + gateX] = Walls.GATE
+        for ((px, py) in listOf(cx - 5 to cy + 5, cx + 5 to cy + 5, cx - 6 to cy - 2, cx + 6 to cy - 2)) props[py * width + px] = Props.CYPRESS
+        props[(cy + 6) * width + cx - 2] = Props.LAMP; props[(cy + 6) * width + cx + 2] = Props.LAMP
 
         // ---- villages
         val vdefs = listOf(Triple("Lowmere", Region.SALTGRAVE, 27f), Triple("Candlewick", Region.CANDLEWOOD, 26f), Triple("Ossory", Region.OSSUARY, 27f))
@@ -183,7 +207,7 @@ class World(val seed: Int) : RenderWorld {
         val low = villages[0]
         startX = low.x + 4; startY = low.y + 6
         clear(startX, startY, 1)
-        props[(startY - 1) * width + startX] = Sprites.GRAVE
+        props[(startY - 1) * width + startX] = Props.GRAVE
         ensureConnected()
     }
 
@@ -222,10 +246,15 @@ class World(val seed: Int) : RenderWorld {
             if (dist(x, y, vx, vy) < 6.5f) floors[y * width + x] = if (dist(x, y, vx, vy) < 2.5f) Floors.STONE else Floors.PATH
         }
         // houses around a little square, doors facing in
-        val spots = listOf(-5 to -5, 3 to -5, -5 to 3, 3 to 3)
-        for ((hx, hy) in spots) {
+        val spots = listOf(Triple(-5, -5, 2), Triple(3, -5, 2), Triple(-5, 3, 0), Triple(3, 3, 0))
+        for ((hx, hy, door) in spots) {
             for (y in 0..2) for (x in 0..2) walls[(vy + hy + y) * width + vx + hx + x] = Walls.WOOD
+            buildings.add(Building(Building.HOUSE, vx + hx, vy + hy, 3, 3, door))
         }
+        props[(vy - 2) * width + vx + 2] = Props.LAMP
+        props[(vy + 2) * width + vx - 2] = Props.LAMP
+        props[vy * width + vx + 5] = Props.WELL
+        for ((ox, oy) in listOf(-6 to 0, 6 to -2, 0 to 6, -2 to -6)) if (rng.nextFloat() < 0.8f) props[(vy + oy) * width + vx + ox] = Props.CYPRESS
     }
 
     private fun lair(lx: Int, ly: Int, r: Region) {
@@ -237,8 +266,10 @@ class World(val seed: Int) : RenderWorld {
             floors[i] = r.floorB
             if (d in 3.4f..4.4f && !(abs(x - lx) <= 0 && y > ly)) walls[i] = if (r == Region.ASHEN) Walls.RUIN else r.wall
         }
-        props[(ly - 2) * width + lx - 2] = Sprites.LAMP
-        props[(ly - 2) * width + lx + 2] = Sprites.LAMP
+        props[(ly - 2) * width + lx - 2] = Props.BRAZIER
+        props[(ly - 2) * width + lx + 2] = Props.BRAZIER
+        props[(ly + 1) * width + lx - 2] = Props.STATUE
+        props[(ly + 1) * width + lx + 2] = Props.STATUE
     }
 
     private fun road(ax: Int, ay: Int, bx: Int, by: Int) {
