@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -130,7 +133,7 @@ fun App(vm: GameVM) {
                 vm.mode == Mode.INTRO -> IntroOverlay(vm)
                 g != null && (vm.mode == Mode.EXPLORE) -> {
                     if (g.battle != null) {
-                        BattleTop(g.battle!!)
+                        BattleTop(g.battle!!, tick)
                         BattlePanel(vm, g.battle!!, tick)
                     } else {
                         ExploreHud(vm, g, tick)
@@ -163,38 +166,34 @@ fun App(vm: GameVM) {
 }
 
 private fun Modifier.swipes(vm: GameVM): Modifier = this.pointerInput(Unit) {
-    var dx = 0f; var dy = 0f
+    var dx = 0f
     detectDragGestures(
-        onDragStart = { dx = 0f; dy = 0f },
-        onDrag = { change, amount -> change.consume(); dx += amount.x; dy += amount.y },
-        onDragEnd = {
-            if (abs(dx) > abs(dy) && abs(dx) > 70) { if (dx > 0) vm.turnLeft() else vm.turnRight() }
-            else if (abs(dy) > 70) { if (dy < 0) vm.move(0) else vm.move(2) }
-        },
+        onDragStart = { dx = 0f },
+        onDrag = { change, amount -> change.consume(); dx += amount.x },
+        onDragEnd = { if (abs(dx) > 80) vm.rotateCamera(if (dx > 0) 1 else -1) },
     )
 }
 
 // ===================================================================== title & intro
 @Composable
 private fun BoxScope.TitleOverlay(vm: GameVM) {
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(40.dp))
-        Column(Modifier.background(Color(0x88000000), RoundedCornerShape(12.dp)).padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("VESPERTINE", color = Gold, fontSize = 44.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+    Row(Modifier.fillMaxSize().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).background(Color(0x88000000), RoundedCornerShape(12.dp)).padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Text("VESPERTINE", color = Gold, fontSize = 46.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
             Text("the bell that eats the world", color = Bone, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 16.sp)
         }
-        Spacer(Modifier.weight(1f))
-        val m = Modifier.fillMaxWidth(0.8f).height(50.dp)
-        if (vm.hasSave) {
-            Button(onClick = { vm.continueGame() }, modifier = m) { Text("Continue", fontSize = 17.sp) }
+        Spacer(Modifier.width(40.dp))
+        Column(Modifier.width(260.dp)) {
+            val m = Modifier.fillMaxWidth().height(50.dp)
+            if (vm.hasSave) {
+                Button(onClick = { vm.continueGame() }, modifier = m) { Text("Continue", fontSize = 17.sp) }
+                Spacer(Modifier.height(10.dp))
+            }
+            Button(onClick = { vm.newGame() }, modifier = m,
+                colors = ButtonDefaults.buttonColors(containerColor = Panel2.copy(alpha = 0.92f), contentColor = Bone)) { Text(if (vm.hasSave) "Begin anew" else "Begin", fontSize = 17.sp) }
             Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { vm.mode = Mode.HELP }, modifier = m) { Text("How to play", color = Bone) }
         }
-        Button(onClick = { vm.newGame() }, modifier = m,
-            colors = ButtonDefaults.buttonColors(containerColor = Panel2.copy(alpha = 0.92f), contentColor = Bone)) { Text(if (vm.hasSave) "Begin anew" else "Begin", fontSize = 17.sp) }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = { vm.mode = Mode.HELP }, modifier = m) { Text("How to play", color = Bone) }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -224,20 +223,17 @@ private fun Bar(value: Float, color: Color, modifier: Modifier = Modifier) {
 private fun BoxScope.ExploreHud(vm: GameVM, g: Game, tick: Int) {
     val p = g.player
     var showMap by remember { mutableStateOf(true) }
-    Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Brush()).padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(g.placeName(), color = Gold, fontSize = 14.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
-                Text("${g.timeName()}  ·  Lv ${p.level}  ·  ${p.silver} silver  ·  Tongues ${p.tongueCount}/5", color = Dim, fontSize = 11.sp)
-                Spacer(Modifier.height(4.dp))
-                StatRow("HP", "${p.hp}/${p.maxHp}", p.hp / p.maxHp.toFloat(), Blood)
-                StatRow("WILL", "${p.mp}/${p.maxMp}", p.mp / p.maxMp.toFloat(), Ink)
-                StatRow("DREAD", "${p.dread}", p.dread / 100f, Dread)
-            }
-            Spacer(Modifier.width(8.dp))
-            if (showMap) MiniMap(g, g.px, g.py, g.facing, g.levelKey, tick, Modifier.size(104.dp).clickable { showMap = false })
-            else Text("map", color = Dim, fontSize = 12.sp, modifier = Modifier.clickable { showMap = true }.padding(8.dp))
-        }
+    Column(Modifier.align(Alignment.TopStart).width(270.dp).background(Color(0x99000000), RoundedCornerShape(bottomEnd = 10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text(g.placeName(), color = Gold, fontSize = 14.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+        Text("${g.timeName()} · Lv ${p.level} · ${p.silver} silver · Tongues ${p.tongueCount}/5", color = Dim, fontSize = 10.sp)
+        Spacer(Modifier.height(3.dp))
+        StatRow("HP", "${p.hp}/${p.maxHp}", p.hp / p.maxHp.toFloat(), Blood)
+        StatRow("WILL", "${p.mp}/${p.maxMp}", p.mp / p.maxMp.toFloat(), Ink)
+        StatRow("DREAD", "${p.dread}", p.dread / 100f, Dread)
+    }
+    Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+        if (showMap) MiniMap(g, g.px, g.py, g.facing, g.levelKey, tick, Modifier.size(118.dp).clickable { showMap = false })
+        else Text("map", color = Dim, fontSize = 12.sp, modifier = Modifier.background(Color(0x99000000)).clickable { showMap = true }.padding(8.dp))
     }
 }
 
@@ -322,41 +318,98 @@ private fun RepeatButton(label: String, modifier: Modifier, onAct: () -> Unit) {
     ) { Text(label, color = Bone, fontSize = 20.sp) }
 }
 
+/** An on-screen thumb stick. Directions are relative to the camera; holding keeps you walking. */
+@Composable
+private fun Joystick(vm: GameVM, modifier: Modifier) {
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    var dir by remember { mutableIntStateOf(-1) }
+    val lastStep = remember { longArrayOf(0L) }
+    LaunchedEffect(dir) {
+        if (dir >= 0) {
+            val wait = 230L - (System.currentTimeMillis() - lastStep[0])
+            if (wait > 0) delay(wait)
+            while (true) {
+                vm.stick(dir); lastStep[0] = System.currentTimeMillis()
+                delay(230)
+            }
+        }
+    }
+    Box(
+        modifier.pointerInput(Unit) {
+            val r = size.width / 2f
+            fun update(p: Offset) {
+                var v = p - Offset(r, r)
+                val len = v.getDistance()
+                if (len > r) v = v * (r / len)
+                knob = v
+                val ax = abs(v.x); val ay = abs(v.y)
+                dir = if (v.getDistance() < r * 0.32f) -1 else {
+                    // keep the current axis unless the other is clearly stronger, so diagonals do not flicker
+                    val horiz = when (dir) { 1, 3 -> ax * 1.25f >= ay; 0, 2 -> ax >= ay * 1.25f; else -> ax >= ay }
+                    if (horiz) (if (v.x > 0) 1 else 3) else (if (v.y < 0) 0 else 2)
+                }
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                update(down.position)
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) break
+                    c.consume()
+                    update(c.position)
+                }
+                knob = Offset.Zero; dir = -1
+            }
+        },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.width / 2f
+            val c = Offset(r, r)
+            drawCircle(Color(0x66000000), r, c)
+            drawCircle(Color(0x55E8C46A), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            for (k in 0 until 4) {
+                val ang = k * (Math.PI / 2).toFloat() - (Math.PI / 2).toFloat()
+                val tip = c + Offset(kotlin.math.cos(ang), kotlin.math.sin(ang)) * (r * 0.82f)
+                drawCircle(if (dir == k) Gold else Color(0x88E6DCC6), r * 0.06f, tip)
+            }
+            drawCircle(Color(0xCC3A3032), r * 0.38f, c + knob)
+            drawCircle(Color(0x99E8C46A), r * 0.38f, c + knob, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
+    }
+}
+
 @Composable
 private fun BoxScope.Controls(vm: GameVM, g: Game, tick: Int) {
     @Suppress("UNUSED_VARIABLE") val t = tick
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-        // recent messages
-        val msgs = g.messages.toList().takeLast(3)
-        Column(Modifier.fillMaxWidth().background(Color(0x77000000)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-            for ((i, m) in msgs.withIndex()) Text(m, color = if (i == msgs.size - 1) Bone else Dim, fontSize = 12.sp, fontFamily = FontFamily.Serif, lineHeight = 15.sp, maxLines = 2)
+    Joystick(vm, Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 16.dp).size(156.dp))
+    // recent messages, bottom centre
+    val msgs = g.messages.toList().takeLast(3)
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.46f).padding(bottom = 8.dp).background(Color(0x77000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        for ((i, m) in msgs.withIndex()) Text(m, color = if (i == msgs.size - 1) Bone else Dim, fontSize = 12.sp, fontFamily = FontFamily.Serif, lineHeight = 15.sp, maxLines = 2)
+    }
+    Column(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 14.dp), horizontalAlignment = Alignment.End) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { vm.mode = Mode.MENU }) { Text("Menu", color = Bone) }
         }
-        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
-            val b = Modifier.size(54.dp)
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RepeatButton("\u21B6", b) { vm.turnLeft() }
-                    RepeatButton("\u25B2", b) { vm.move(0) }
-                    RepeatButton("\u21B7", b) { vm.turnRight() }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RepeatButton("\u25C0", b) { vm.move(3) }
-                    RepeatButton("\u25BC", b) { vm.move(2) }
-                    RepeatButton("\u25B6", b) { vm.move(1) }
-                }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RepeatButton("\u21B6", Modifier.size(48.dp)) { vm.rotateCamera(-1) }
+                RepeatButton("\u21B7", Modifier.size(48.dp)) { vm.rotateCamera(1) }
             }
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val ahead = g.facingEntity()
-                val label = when (ahead?.kind) {
-                    EKind.NPC -> "Talk"; EKind.CHEST -> if (ahead.opened) "Empty" else "Open"; EKind.MONSTER, EKind.BOSS -> "Fight"
-                    EKind.CAIRN -> "Read"; EKind.STAIRS_DOWN -> "Descend"; EKind.STAIRS_UP -> "Climb"
-                    EKind.DOOR -> if (ahead.opened) "Enter" else "Door"; EKind.SHRINE -> "Pray"
-                    null -> if (g.facingWell()) "Well" else "Act"
-                }
-                OutlinedButton(onClick = { vm.mode = Mode.MENU }, modifier = Modifier.width(110.dp)) { Text("Menu", color = Bone) }
-                Button(onClick = { vm.interact() }, modifier = Modifier.size(110.dp, 64.dp)) { Text(label, fontSize = 16.sp) }
+            val ahead = g.facingEntity()
+            val label = when (ahead?.kind) {
+                EKind.NPC -> "Talk"; EKind.CHEST -> if (ahead.opened) "Empty" else "Open"; EKind.MONSTER, EKind.BOSS -> "Fight"
+                EKind.CAIRN -> "Read"; EKind.STAIRS_DOWN -> "Descend"; EKind.STAIRS_UP -> "Climb"
+                EKind.DOOR -> if (ahead.opened) "Enter" else "Door"; EKind.SHRINE -> "Pray"
+                null -> if (g.facingWell()) "Well" else "Act"
             }
+            Box(
+                Modifier.size(104.dp).background(Gold, CircleShape).border(2.dp, Color(0x99FFFFFF), CircleShape).clickable { vm.interact() },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -364,18 +417,20 @@ private fun BoxScope.Controls(vm: GameVM, g: Game, tick: Int) {
 @Composable
 private fun BoxScope.DialogueCard(vm: GameVM, g: Game) {
     val d = g.dialogue ?: return
-    Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).blockTouches()
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.86f).fillMaxHeight(0.62f).padding(8.dp).blockTouches()
             .background(Color(0xF2141011), RoundedCornerShape(12.dp)).border(1.dp, Color(0x66E8C46A), RoundedCornerShape(12.dp)).padding(14.dp),
     ) {
-        Text(d.speaker, color = Gold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Spacer(Modifier.height(6.dp))
-        Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1.4f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            Text(d.speaker, color = Gold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Spacer(Modifier.height(6.dp))
             Text(d.text, color = Bone, fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 21.sp)
         }
-        Spacer(Modifier.height(10.dp))
-        for ((i, c) in d.choices.withIndex()) {
-            OutlinedButton(onClick = { vm.choose(i) }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(c.label, color = Bone, textAlign = TextAlign.Center) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            for ((i, c) in d.choices.withIndex()) {
+                OutlinedButton(onClick = { vm.choose(i) }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(c.label, color = Bone, textAlign = TextAlign.Center) }
+            }
         }
     }
 }
@@ -384,17 +439,19 @@ private fun BoxScope.DialogueCard(vm: GameVM, g: Game) {
 private fun BoxScope.PerkCard(vm: GameVM, g: Game) {
     val opts = g.perkOptions()
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).blockTouches()
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.9f).padding(8.dp).blockTouches()
             .background(Color(0xF2141011), RoundedCornerShape(12.dp)).border(1.dp, Color(0x66E8C46A), RoundedCornerShape(12.dp)).padding(14.dp),
     ) {
         Text("A new mark", color = Gold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text("Grandmother Tallow's ink stirs under your skin. Choose what it becomes." + if (g.player.pendingPerks > 1) "  (${g.player.pendingPerks} to choose)" else "",
             color = Dim, fontSize = 13.sp, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(8.dp))
-        for (p in opts) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel2, RoundedCornerShape(8.dp)).clickable { vm.choosePerk(p) }.padding(10.dp)) {
-                Text(p.title, color = Bone, fontWeight = FontWeight.Bold)
-                Text(p.desc, color = Dim, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (p in opts) {
+                Column(Modifier.weight(1f).heightIn(min = 90.dp).background(Panel2, RoundedCornerShape(8.dp)).clickable { vm.choosePerk(p) }.padding(10.dp)) {
+                    Text(p.title, color = Bone, fontWeight = FontWeight.Bold)
+                    Text(p.desc, color = Dim, fontSize = 13.sp)
+                }
             }
         }
     }
@@ -402,17 +459,19 @@ private fun BoxScope.PerkCard(vm: GameVM, g: Game) {
 
 // ===================================================================== battle
 @Composable
-private fun BoxScope.BattleTop(b: Battle) {
-    Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x99000000)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(b.name, color = if (b.isBoss) Gold else if (b.elite) Color(0xFFFF9B5A) else Bone, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text(b.title, color = Dim, fontSize = 12.sp, fontStyle = FontStyle.Italic)
-        Spacer(Modifier.height(4.dp))
-        Bar(b.hp / b.maxHp.toFloat(), Blood, Modifier.fillMaxWidth(0.8f))
-        Text("${b.hp} / ${b.maxHp}", color = Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+private fun BoxScope.BattleTop(b: Battle, tick: Int) {
+    @Suppress("UNUSED_VARIABLE") val t = tick
+    val hp = b.hp; val max = b.maxHp
+    Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.5f).background(Color(0x99000000), RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(b.name, color = if (b.isBoss) Gold else if (b.elite) Color(0xFFFF9B5A) else Bone, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(b.title, color = Dim, fontSize = 11.sp, fontStyle = FontStyle.Italic)
+        Spacer(Modifier.height(3.dp))
+        Bar(hp / max.toFloat(), Blood, Modifier.fillMaxWidth(0.9f))
+        Text("$hp / $max", color = Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         val st = b.statusLine(b.enemyStatus)
         if (st.isNotEmpty()) Text(st, color = Color(0xFFFFB070), fontSize = 12.sp)
         if (b.phase == Battle.Phase.PLAYER || b.phase == Battle.Phase.ENEMY) {
-            Text("Intends: ${b.intentText()}", color = Color(0xFFFF9B6B), fontSize = 13.sp, fontFamily = FontFamily.Serif)
+            Text("Intends: ${b.intentText()}", color = Color(0xFFFF9B6B), fontSize = 12.sp, fontFamily = FontFamily.Serif)
         }
     }
 }
@@ -422,38 +481,41 @@ private fun BoxScope.BattlePanel(vm: GameVM, b: Battle, tick: Int) {
     @Suppress("UNUSED_VARIABLE") val t = tick
     val p = b.player
     var sheet by remember { mutableIntStateOf(0) }
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().blockTouches().background(Glass).padding(10.dp)) {
+    // left: you
+    Column(Modifier.align(Alignment.BottomStart).width(280.dp).padding(10.dp).background(Glass, RoundedCornerShape(10.dp)).padding(10.dp)) {
+        Text("The Unrung", color = Bone, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
         StatRow("HP", "${p.hp}/${p.maxHp}", p.hp / p.maxHp.toFloat(), Blood)
         StatRow("WILL", "${p.mp}/${p.maxMp}", p.mp / p.maxMp.toFloat(), Ink)
         val ps = b.statusLine(b.playerStatus) + (if (b.ward > 0) "  Ward ${b.ward}" else "")
         if (ps.isNotBlank()) Text(ps.trim(), color = Color(0xFFFFB070), fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
-        Column(Modifier.fillMaxWidth().height(54.dp)) {
-            for (l in b.log.toList().takeLast(3)) Text(l, color = Dim, fontSize = 12.sp, fontFamily = FontFamily.Serif, maxLines = 1)
-        }
-        val enabled = !vm.animating && b.phase == Battle.Phase.PLAYER && vm.battleResult == null
+        for (l in b.log.toList().takeLast(3)) Text(l, color = Dim, fontSize = 11.sp, fontFamily = FontFamily.Serif, maxLines = 2, lineHeight = 14.sp)
+    }
+    // right: actions
+    val enabled = !vm.animating && b.phase == Battle.Phase.PLAYER && vm.battleResult == null
+    Column(Modifier.align(Alignment.BottomEnd).width(300.dp).padding(10.dp).blockTouches().background(Glass, RoundedCornerShape(10.dp)).padding(10.dp)) {
         when (sheet) {
             0 -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { vm.attack() }, enabled = enabled, modifier = Modifier.weight(1f).height(50.dp)) { Text("Attack") }
-                    Button(onClick = { sheet = 1 }, enabled = enabled, modifier = Modifier.weight(1f).height(50.dp),
+                    Button(onClick = { vm.attack() }, enabled = enabled, modifier = Modifier.weight(1f).height(52.dp)) { Text("Attack") }
+                    Button(onClick = { sheet = 1 }, enabled = enabled, modifier = Modifier.weight(1f).height(52.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B3A5C), contentColor = Bone)) { Text("Inks") }
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { sheet = 2 }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("Items", color = Bone) }
-                    OutlinedButton(onClick = { vm.defend() }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("Defend", color = Bone) }
-                    OutlinedButton(onClick = { vm.flee() }, enabled = enabled && !b.isBoss, modifier = Modifier.weight(1f)) { Text("Flee", color = Bone) }
+                    OutlinedButton(onClick = { sheet = 2 }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("Items", color = Bone, fontSize = 13.sp) }
+                    OutlinedButton(onClick = { vm.defend() }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("Defend", color = Bone, fontSize = 13.sp) }
+                    OutlinedButton(onClick = { vm.flee() }, enabled = enabled && !b.isBoss, modifier = Modifier.weight(1f)) { Text("Flee", color = Bone, fontSize = 13.sp) }
                 }
             }
             1 -> {
-                Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
                     for (s in p.skills) {
                         val cost = p.skillCost(s)
-                        Row(Modifier.fillMaxWidth().clickable(enabled = enabled && p.mp >= cost) { sheet = 0; vm.skill(s) }.padding(vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = enabled && p.mp >= cost) { sheet = 0; vm.skill(s) }.padding(vertical = 5.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(s.title, color = if (p.mp >= cost) Ink else Dim, fontWeight = FontWeight.Bold)
-                                Text(s.desc, color = Dim, fontSize = 12.sp)
+                                Text(s.desc, color = Dim, fontSize = 11.sp)
                             }
                             Text("$cost", color = Ink, fontFamily = FontFamily.Monospace)
                         }
@@ -463,14 +525,14 @@ private fun BoxScope.BattlePanel(vm: GameVM, b: Battle, tick: Int) {
             }
             else -> {
                 val usable = p.inv.entries.filter { ITEMS[it.key]?.type == ItemType.CONSUMABLE }
-                Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
                     if (usable.isEmpty()) Text("Your pack holds nothing useful.", color = Dim)
                     for ((id, n) in usable) {
                         val it = ITEMS[id]!!
-                        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { sheet = 0; vm.item(id) }.padding(vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { sheet = 0; vm.item(id) }.padding(vertical = 5.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(it.name, color = Bone, fontWeight = FontWeight.Bold)
-                                Text(it.desc, color = Dim, fontSize = 12.sp)
+                                Text(it.desc, color = Dim, fontSize = 11.sp)
                             }
                             Text("x$n", color = Gold, fontFamily = FontFamily.Monospace)
                         }
@@ -486,14 +548,14 @@ private fun BoxScope.BattlePanel(vm: GameVM, b: Battle, tick: Int) {
 private fun BoxScope.ResultCard(vm: GameVM, lines: List<String>) {
     Box(Modifier.fillMaxSize().blockTouches())
     Column(
-        Modifier.align(Alignment.Center).fillMaxWidth(0.9f).background(Color(0xF2141011), RoundedCornerShape(12.dp))
-            .border(1.dp, Color(0x66E8C46A), RoundedCornerShape(12.dp)).padding(18.dp),
+        Modifier.align(Alignment.Center).fillMaxWidth(0.6f).fillMaxHeight(0.85f).background(Color(0xF2141011), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x66E8C46A), RoundedCornerShape(12.dp)).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (l in lines) Text(l, color = Bone, fontFamily = FontFamily.Serif, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(vertical = 3.dp))
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { vm.dismissResult() }) { Text("Continue") }
     }
 }
@@ -638,7 +700,7 @@ private fun JournalTab(g: Game) {
 private fun FullMap(g: Game) {
     val m = g.level.map
     Text(g.placeName(), color = Gold, fontFamily = FontFamily.Serif)
-    Canvas(Modifier.fillMaxWidth().height(380.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(260.dp)) {
         val cell = minOf(size.width / m.width, size.height / m.height)
         val ox = (size.width - cell * m.width) / 2
         for (y in 0 until m.height) for (x in 0 until m.width) drawRect(tileColor(m, x, y), Offset(ox + x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
@@ -656,7 +718,7 @@ private fun SystemTab(vm: GameVM) {
     Header("Detail")
     Text("Characters across the screen. More is sharper; fewer is faster on older phones.", color = Dim, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        for (c in listOf(110, 140, 160, 190, 220)) {
+        for (c in listOf(200, 250, 300, 350, 400)) {
             OutlinedButton(onClick = { vm.changeDetail(c) }, modifier = Modifier.weight(1f)) {
                 Text("$c", color = if (vm.cols == c) Gold else Bone, fontSize = 11.sp)
             }
@@ -733,7 +795,7 @@ const val HELP = """Every dusk the Bell of Saint Vesper tolls once, and the worl
 You are the Unrung, a revenant who cannot speak. Gather the five Tongues, open the Belfry gate, and climb the tower to the Bell.
 
 MOVING
-Swipe on the world: up to walk forward, down to step back, left or right to turn. Or use the round pad: the curved arrows turn, the triangles walk. Hold a button to keep walking. Every step is one turn.
+Push the stick on the left the way you want to go: up walks away from the camera, down walks toward it, left and right walk sideways. Hold it to keep walking. Every step is one turn. The curved arrows beside the Act button spin the camera a quarter turn, or swipe left or right across the world.
 
 ACT
 Face something and tap the big button: talk, open chests, read cairns, pray at shrines, take stairs, open doors, or start a fight. Hollows hunt you when they see you, more at night.

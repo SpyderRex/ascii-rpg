@@ -36,6 +36,8 @@ uniform sampler2D uShadow;
 uniform mat4 uShadowMat;
 uniform float uShadowOn;
 uniform vec3 uPlayer;
+uniform vec3 uFocus2;
+uniform float uFocus2On;
 uniform float uDread;
 
 float shadowAt(vec3 wp, vec3 n){
@@ -187,20 +189,25 @@ vec2 surface(int tex, vec3 wp, vec3 n, inout vec3 albedo){
     val PRIM_FS = COMMON + LIGHTING + TEXTURES + """
 in vec3 vWP; in vec3 vN; in vec4 vCol; in vec4 vExt; in vec3 vLoc;
 out vec4 fragColor;
-void main(){
-  // see-through when something stands between the camera and the player
-  vec3 toP = uPlayer + vec3(0.0, 0.9, 0.0) - uCamPos;
+bool cutAway(vec3 target, float boost){
+  vec3 toP = target - uCamPos;
   float lp = length(toP);
   vec3 dir = toP / lp;
   float along = dot(vWP - uCamPos, dir);
-  if (along > 0.5 && along < lp - 0.8) {
+  if (along > 0.3 && along < lp - 0.8) {
     float off = length((vWP - uCamPos) - dir * along);
-    float rad = 1.6 + 1.4 * (1.0 - along / lp);
+    float rad = (1.6 + 1.4 * (1.0 - along / lp)) * boost;
     if (off < rad) {
       vec2 sc = floor(gl_FragCoord.xy);
-      if (off < rad * 0.8 || mod(sc.x + sc.y, 2.0) < 1.0) discard;
+      if (off < rad * 0.8 || mod(sc.x + sc.y, 2.0) < 1.0) return true;
     }
   }
+  return false;
+}
+void main(){
+  // see-through when something stands between the camera and the player (and the enemy, in battle)
+  if (cutAway(uPlayer + vec3(0.0, 0.9, 0.0), 1.0 + 0.5 * uFocus2On)) discard;
+  if (uFocus2On > 0.5 && cutAway(uFocus2, 1.6)) discard;
   vec3 albedo = vCol.rgb;
   vec3 n = normalize(vN);
   vec2 s = surface(int(vExt.z + 0.5), vWP, n, albedo);

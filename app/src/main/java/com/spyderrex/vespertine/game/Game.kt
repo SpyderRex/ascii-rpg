@@ -99,6 +99,8 @@ class Game(val seed: Int = 1337) {
     var stepsSinceBattle = 0
     var version = 0
     var mapVersion = 0
+    /** World direction the explore camera looks along; turned by the camera buttons, not by walking. */
+    var camDir = 0
     var nextId = 1
     val playerId = 0
     var pendingMourner = -1
@@ -355,7 +357,7 @@ class Game(val seed: Int = 1337) {
         val outdoor = level.map.outdoor
         val dusk = if (outdoor) when (t) { in 130 until 175 -> (1f - abs(t - 155) / 25f).coerceAtLeast(0f); in 0 until 30 -> (1f - t / 30f) * 0.5f; else -> 0f } else 0f
         val ash = if (!outdoor) 0f else when (regionHere()) { Region.ASHEN -> 0.9f; Region.CATHEDRAL, Region.BELFRY -> 0.3f; else -> 0.1f }
-        return SceneSnap(levelKey * 1000 + mapVersion, level.map, actors, playerId, phase, dusk, ash, player.dread / 100f, tollPulse, inBattle?.id ?: -1)
+        return SceneSnap(levelKey * 1000 + mapVersion, level.map, actors, playerId, phase, dusk, ash, player.dread / 100f, tollPulse, inBattle?.id ?: -1, yawFor(camDir))
     }
 
     private fun npcVariant(e: Entity): Int = when (e.npc) {
@@ -368,6 +370,18 @@ class Game(val seed: Int = 1337) {
     // ================================================================= movement
     val dirX = intArrayOf(0, 1, 0, -1)
     val dirY = intArrayOf(-1, 0, 1, 0)
+
+    /** Walk one tile in a world direction, facing it. Used by the stick, which is relative to the camera. */
+    fun walk(d: Int): Boolean {
+        if (busy()) return false
+        val turned = facing != d
+        facing = d
+        val moved = step(0)
+        if (!moved && turned) version++
+        return moved
+    }
+
+    fun rotateCam(delta: Int) { camDir = (camDir + delta + 4) % 4; version++ }
 
     fun turnLeft() { if (busy()) return; facing = (facing + 3) % 4; version++ }
     fun turnRight() { if (busy()) return; facing = (facing + 1) % 4; version++ }

@@ -32,7 +32,7 @@ import kotlin.math.min
 
 /** Settings the UI can change while the renderer runs. */
 class RenderSettings {
-    @Volatile var cols = 160
+    @Volatile var cols = 300
     @Volatile var brightness = 1f
     @Volatile var zoom = 1f
     @Volatile var paused = false
@@ -254,7 +254,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
     }
 
     private fun layout() {
-        val c = settings.cols.coerceIn(60, 260)
+        val c = settings.cols.coerceIn(60, 440)
         ss = when (settings.quality) { 1 -> 1; 2 -> 2; else -> ss }
         cellW = vw / c.toFloat()
         cellH = cellW / glyphAspect
@@ -349,6 +349,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         p.v3("uFogCol", f.fogCol); p.f("uFogDensity", f.fogDensity); p.f("uExposure", f.exposure)
         p.i("uLightCount", if (lite) min(f.lightCount, 6) else min(f.lightCount, 12)); p.v4a("uLightPos", f.lightPos, 16); p.v4a("uLightCol", f.lightCol, 16)
         p.m4("uShadowMat", f.shadowMat); p.f("uShadowOn", if (f.shadowOn && !lite) 1f else 0f)
+        p.v3("uFocus2", f.focus2); p.f("uFocus2On", if (f.focus2On) 1f else 0f)
         p.v3("uPlayer", f.player); p.v3("uPlayerPos", f.player); p.f("uDread", f.dread)
         p.v3("uCamRight", f.camRight); p.v3("uCamUp", f.camUp)
         p.i("uShadow", 5)
@@ -363,7 +364,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         if (fpsAcc > 1f) { settings.fps = fpsN / fpsAcc; fpsAcc = 0f; fpsN = 0 }
         if (failed) { glClearColor(0.3f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
         adapt(dt)
-        if (cols != settings.cols.coerceIn(60, 260)) layout()
+        if (cols != settings.cols.coerceIn(60, 440)) layout()
 
         director.zoom = settings.zoom
         director.brightness = settings.brightness

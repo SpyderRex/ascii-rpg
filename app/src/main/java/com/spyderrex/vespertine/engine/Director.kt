@@ -82,6 +82,7 @@ class SceneSnap(
     val dread: Float,
     val toll: Float,
     val battleEnemy: Int = -1,    // actor id while fighting
+    val camYaw: Float = Float.NaN, // explore camera heading; NaN = follow the player's facing
 )
 
 class Floating(var text: String, var actor: Int, var age: Float, val color: Int, val life: Float, var dy: Float = 0f)
@@ -104,6 +105,8 @@ class FrameData {
     var dread = 0f
     var shadowOn = true
     val player = FloatArray(3)
+    val focus2 = FloatArray(3)           // the enemy in battle: walls between it and the camera are cut away
+    var focus2On = false
     val lightPos = FloatArray(16 * 4)
     val lightCol = FloatArray(16 * 4)
     var lightCount = 0
@@ -147,6 +150,28 @@ class Director {
 
     /** Called from the UI thread: animation triggers. kind: attack, hurt, cast, death, or "text:..."/"dmg:..." */
     fun trigger(actor: Int, kind: String) { pending.add(actor to kind) }
+
+    private var battleSide = 1f
+    private var battleSideFor = -1
+
+    /** Puts the battle camera on whichever side of the fight has fewer walls in the way. */
+    private fun pickBattleSide(m: MapData, cx: Float, cz: Float, ang: Float, reach: Float): Float {
+        fun blocked(side: Float): Int {
+            val yaw = ang + (PI / 2).toFloat() * 0.55f * side - (PI / 2).toFloat()
+            // the camera sits behind the target along -forward, forward = (cos(yaw+pi/2), sin(yaw+pi/2)) after the -pi/2 shift
+            val fx = cos(yaw + (PI / 2).toFloat()); val fz = sin(yaw + (PI / 2).toFloat())
+            var n = 0
+            var t = 0.6f
+            while (t < reach) {
+                val x = cx - fx * t; val z = cz - fz * t
+                val tx = kotlin.math.floor(x + 0.5f).toInt(); val tz = kotlin.math.floor(z + 0.5f).toInt()
+                if (tx < 0 || tz < 0 || tx >= m.width || tz >= m.height || m.wall(tx, tz) != 0) n++
+                t += 0.5f
+            }
+            return n
+        }
+        return if (blocked(-1f) < blocked(1f)) -1f else 1f
+    }
 
     @Volatile private var building = Int.MIN_VALUE
     @Volatile private var built: Pair<Int, WorldMesh>? = null
@@ -235,12 +260,14 @@ class Director {
             val big = if (enemySnap?.kind == ActorKind.BOSS) 1.7f else 1f
             tgtY = py + 1.1f * big
             val ang = atan2(enemy.z - pz, enemy.x - px)
-            wantYaw = ang + (PI / 2).toFloat() * 0.55f + sin(time * 0.15f) * 0.12f
-            dist = 5.6f * big; pitch = 0.32f
+            if (battleSideFor != s.battleEnemy) { battleSideFor = s.battleEnemy; battleSide = pickBattleSide(s.map, tgtX, tgtZ, ang, 4.8f * big * cos(0.34f)) }
+            wantYaw = ang + (PI / 2).toFloat() * 0.55f * battleSide + sin(time * 0.15f) * 0.12f
+            dist = 4.8f * big; pitch = 0.34f
         } else {
             tgtX = px; tgtZ = pz; tgtY = py + 0.9f
-            wantYaw = pyaw - (PI / 2).toFloat()
+            wantYaw = (if (s.camYaw.isNaN()) pyaw else s.camYaw) - (PI / 2).toFloat()
             dist = camDist * zoom; pitch = 0.62f
+            battleSideFor = -1
         }
         if (!camInit) { camX = tgtX; camZ = tgtZ; camYaw = wantYaw; camInit = true }
         val k = min(1f, dt * 6f)
@@ -261,6 +288,8 @@ class Director {
         f.camRight[0] = view[0]; f.camRight[1] = view[4]; f.camRight[2] = view[8]
         f.camUp[0] = view[1]; f.camUp[1] = view[5]; f.camUp[2] = view[9]
         f.player[0] = px; f.player[1] = py; f.player[2] = pz
+        f.focus2On = enemy != null
+        if (enemy != null) { f.focus2[0] = enemy.x; f.focus2[1] = s.map.ground(enemy.x, enemy.z) + 1.0f; f.focus2[2] = enemy.z }
 
         // ---- light by time of day
         val ph = s.dayPhase

@@ -16,7 +16,7 @@ object Save {
         val p = g.player
         val o = JSONObject()
         o.put("v", VERSION).put("seed", g.seed)
-        o.put("px", g.px).put("py", g.py).put("facing", g.facing).put("turn", g.turn).put("level", g.levelKey)
+        o.put("px", g.px).put("py", g.py).put("facing", g.facing).put("cam", g.camDir).put("turn", g.turn).put("level", g.levelKey)
         o.put("restKey", g.restKey).put("restX", g.restX).put("restY", g.restY)
         o.put("nextId", g.nextId).put("mourner", g.pendingMourner)
         val pl = JSONObject()
@@ -95,7 +95,7 @@ object Save {
             if ("gate" in g.flags) g.openGate()
             g.levelFor(o.getInt("level"))
             g.levelKey = o.getInt("level")
-            g.px = o.getInt("px"); g.py = o.getInt("py"); g.facing = o.getInt("facing"); g.turn = o.getInt("turn")
+            g.px = o.getInt("px"); g.py = o.getInt("py"); g.facing = o.getInt("facing"); g.camDir = o.optInt("cam", g.facing); g.turn = o.getInt("turn")
             g.restKey = o.getInt("restKey"); g.restX = o.getInt("restX"); g.restY = o.getInt("restY")
             g.levelFor(g.restKey)
             g.nextId = maxOf(g.nextId, o.optInt("nextId", g.nextId))

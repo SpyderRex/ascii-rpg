@@ -40,7 +40,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
     var animating by mutableStateOf(false)
     var battleResult by mutableStateOf<List<String>?>(null)
     var toast by mutableStateOf<String?>(null)
-    var cols by mutableIntStateOf(prefs.getInt("cols2", 160))
+    var cols by mutableIntStateOf(prefs.getInt("cols3", 300))
     var brightness by mutableFloatStateOf(prefs.getFloat("bright", 1f))
     var zoom by mutableFloatStateOf(prefs.getFloat("zoom", 1f))
     var quality by mutableIntStateOf(prefs.getInt("quality", 0))
@@ -54,7 +54,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         settings.quality = quality; settings.backing = backing
         viewModelScope.launch {
             val g = withContext(Dispatchers.Default) {
-                Game(77).also { val v = it.world.villages[0]; it.px = v.x - 1; it.py = v.y + 3; it.facing = 0; it.turn = 160 }
+                Game(77).also { val v = it.world.villages[0]; it.px = v.x - 1; it.py = v.y + 3; it.facing = 0; it.camDir = 0; it.turn = 160 }
             }
             backdrop = g
             if (game == null) director.snap = g.snapshot()
@@ -68,7 +68,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         if (loading) return
         loading = true
         viewModelScope.launch {
-            val g = withContext(Dispatchers.Default) { Game(Random.nextInt(1, 999_999)) }
+            val g = withContext(Dispatchers.Default) { Game(Random.nextInt(1, 999_999)).also { it.camDir = it.facing } }
             game = g
             battleResult = null
             introPage = 0
@@ -111,7 +111,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
         try { Save.write(g, saveFile); hasSave = true } catch (e: Exception) { toast = "Saving failed." }
     }
 
-    fun changeDetail(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
+    fun changeDetail(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols3", c).apply() }
     fun setBright(b: Float) { brightness = b; settings.brightness = b; prefs.edit().putFloat("bright", b).apply() }
     fun changeQuality(q: Int) { quality = q; settings.quality = q; prefs.edit().putInt("quality", q).apply() }
     fun changeBacking(b: Float) { backing = b; settings.backing = b; prefs.edit().putFloat("backing", b).apply() }
@@ -133,6 +133,21 @@ class GameVM(app: Application) : AndroidViewModel(app) {
     fun move(rel: Int) { if (!canAct()) return; game!!.step(rel); afterAction() }
     fun turnLeft() { if (!canAct()) return; game!!.turnLeft(); sync() }
     fun turnRight() { if (!canAct()) return; game!!.turnRight(); sync() }
+
+    /** Stick direction relative to the camera: 0 up (away), 1 right, 2 down (toward), 3 left. */
+    fun stick(rel: Int) {
+        if (!canAct()) return
+        val g = game!!
+        g.walk((g.camDir + rel) % 4)
+        afterAction()
+    }
+
+    /** Spin the camera a quarter turn; works while exploring. */
+    fun rotateCamera(delta: Int) {
+        val g = game ?: return
+        if (g.battle != null) return
+        g.rotateCam(delta); sync()
+    }
     fun interact() { if (!canAct()) return; game!!.interact(); afterAction() }
 
     private fun afterAction() {
