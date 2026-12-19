@@ -37,6 +37,11 @@ class RenderSettings {
     @Volatile var zoom = 1f
     @Volatile var paused = false
     @Volatile var fps = 0f
+    /** 0 = automatic, 1 = fast, 2 = sharp */
+    @Volatile var quality = 0
+    @Volatile var backing = 0.22f
+    /** What the automatic mode settled on, for display. */
+    @Volatile var activeLevel = "fast"
 }
 
 /** The game view: a GLES 3.0 surface that draws the world as ASCII. */
@@ -122,6 +127,11 @@ class AsciiRenderer(private val director: Director, private val settings: Render
     private var cellW = 1f; private var cellH = 1f
     private var originX = 0f; private var originY = 0f
     private var glyphAspect = 0.6f
+    private var ss = 1                 // scene pixels per region: 1 = fast, 2 = sharp
+    private var lite = false           // fewer lights, no shadows
+    private var autoLocked = false
+    private var perfT = 0f; private var perfFrames = 0; private var perfWait = 2.5f
+    private val visible = ArrayList<GpuChunk>()
 
     private val frame = FrameData()
     private var last = 0L
@@ -245,6 +255,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
 
     private fun layout() {
         val c = settings.cols.coerceIn(60, 260)
+        ss = when (settings.quality) { 1 -> 1; 2 -> 2; else -> ss }
         cellW = vw / c.toFloat()
         cellH = cellW / glyphAspect
         val r = max(10, floor(vh / cellH).toInt())
@@ -260,11 +271,11 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         // scene: 4x6 pixels per cell (2x3 regions of 2x2)
         glGenTextures(1, ids, 0); sceneTex = ids[0]
         glBindTexture(GL_TEXTURE_2D, sceneTex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, cols * 4, rows * 6, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, cols * 2 * ss, rows * 3 * ss, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
         texParams(GL_LINEAR)
         glGenRenderbuffers(1, ids, 0); sceneDepth = ids[0]
         glBindRenderbuffer(GL_RENDERBUFFER, sceneDepth)
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, cols * 4, rows * 6)
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, cols * 2 * ss, rows * 3 * ss)
         glGenFramebuffers(1, ids, 0); sceneFbo = ids[0]
         glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTex, 0)
@@ -336,8 +347,8 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         p.m4("uViewProj", vp); p.f("uTime", f.time); p.v3("uCamPos", f.camPos)
         p.v3("uMoonDir", f.moonDir); p.v3("uMoonCol", f.moonCol); p.v3("uSkyAmb", f.skyAmb); p.v3("uGroundAmb", f.groundAmb)
         p.v3("uFogCol", f.fogCol); p.f("uFogDensity", f.fogDensity); p.f("uExposure", f.exposure)
-        p.i("uLightCount", f.lightCount); p.v4a("uLightPos", f.lightPos, 16); p.v4a("uLightCol", f.lightCol, 16)
-        p.m4("uShadowMat", f.shadowMat); p.f("uShadowOn", if (f.shadowOn) 1f else 0f)
+        p.i("uLightCount", if (lite) min(f.lightCount, 6) else min(f.lightCount, 12)); p.v4a("uLightPos", f.lightPos, 16); p.v4a("uLightCol", f.lightCol, 16)
+        p.m4("uShadowMat", f.shadowMat); p.f("uShadowOn", if (f.shadowOn && !lite) 1f else 0f)
         p.v3("uPlayer", f.player); p.v3("uPlayerPos", f.player); p.f("uDread", f.dread)
         p.v3("uCamRight", f.camRight); p.v3("uCamUp", f.camUp)
         p.i("uShadow", 5)
@@ -351,6 +362,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         fpsAcc += dt; fpsN++
         if (fpsAcc > 1f) { settings.fps = fpsN / fpsAcc; fpsAcc = 0f; fpsN = 0 }
         if (failed) { glClearColor(0.3f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
+        adapt(dt)
         if (cols != settings.cols.coerceIn(60, 260)) layout()
 
         director.zoom = settings.zoom
@@ -359,14 +371,17 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         val aspect = (cols * cellW) / (rows * cellH)
         if (!settings.paused) director.build(frame, dt, aspect)
         val f = frame
-        if (director.snap == null || director.mesh == null) {
+        if (director.snap == null || director.mesh == null || director.loadingArea) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(0, 0, vw, vh)
             glClearColor(0.02f, 0.017f, 0.02f, 1f); glClear(GL_COLOR_BUFFER_BIT)
             return
         }
         syncChunks(director.mesh)
-        val chunks = f.visibleChunks.map { gpu(it) }
+        visible.clear()
+        for (c in f.visibleChunks) visible.add(gpu(c))
+        val chunks = visible
+        val shadows = f.shadowOn && !lite
         // dynamic instances
         for (t in 0 until 4) upload(dynVbo[t], f.dynamic.data[t], f.dynamic.count[t] * InstanceSink.FLOATS, GL_STREAM_DRAW)
 
@@ -376,7 +391,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         glDisable(GL_BLEND)
 
         // ---- shadow pass
-        if (f.shadowOn) {
+        if (shadows) {
             glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo)
             glViewport(0, 0, shadowSize, shadowSize)
             glClear(GL_DEPTH_BUFFER_BIT)
@@ -388,7 +403,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
 
         // ---- scene pass
         glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo)
-        glViewport(0, 0, cols * 4, rows * 6)
+        glViewport(0, 0, cols * 2 * ss, rows * 3 * ss)
         val ex = f.exposure
         glClearColor(1f - exp(-f.fogCol[0] * ex), 1f - exp(-f.fogCol[1] * ex), 1f - exp(-f.fogCol[2] * ex), 1f)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
@@ -419,7 +434,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
 
         if (f.particleCount > 0) {
             part.use(); common(part, f.viewProj)
-            glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glDepthMask(false)
+            glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE); glDepthMask(false)
             upload(partVbo, f.particles, f.particleCount * 8, GL_STREAM_DRAW)
             glBindBuffer(GL_ARRAY_BUFFER, quadVbo); attrib(0, 2, 2, 0, 0)
             glBindBuffer(GL_ARRAY_BUFFER, partVbo); attrib(1, 4, 8, 0, 1); attrib(2, 4, 8, 4, 1)
@@ -438,7 +453,7 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         cellP.v4a("uGA", glyphs.ga, 64); cellP.v4a("uGB", glyphs.gb, 64); cellP.i("uGlyphCount", glyphs.count)
         cellP.fa("uRamp", glyphs.ramp, 16); cellP.i("uRampCount", glyphs.rampCount)
         cellP.f("uEdgeRel", 0.42f); cellP.f("uEdgeAbs", 0.13f); cellP.f("uDirExp", 1.5f); cellP.f("uGlobalExp", 1.7f)
-        cellP.f("uGain", 1.15f); cellP.f("uColorGain", 1.25f)
+        cellP.f("uGain", 1.15f); cellP.f("uColorGain", 1.5f); cellP.f("uBlack", 0.1f); cellP.f("uOutline", 1f)
         fullscreen()
 
         // ---- overlay
@@ -475,9 +490,32 @@ class AsciiRenderer(private val director: Director, private val settings: Render
         asciiP.v2("uGrid", cols.toFloat(), rows.toFloat()); asciiP.v2("uCellPx", cellW, cellH)
         asciiP.v2("uOrigin", originX, originY)
         asciiP.v2("uAtlasGrid", GlyphTable.ATLAS_COLS.toFloat(), GlyphTable.ATLAS_ROWS.toFloat())
+        asciiP.f("uBacking", settings.backing)
         val bgl = asciiP.loc("uBg"); if (bgl >= 0) glUniform3f(bgl, f.bg[0], f.bg[1], f.bg[2])
         fullscreen()
         glActiveTexture(GL_TEXTURE0)
+    }
+
+    /** Automatic quality: start fast, go sharp if there is headroom, drop extras if frames run slow. */
+    private fun adapt(dt: Float) {
+        if (settings.quality != 0) {
+            val want = if (settings.quality == 2) 2 else 1
+            lite = false
+            if (want != ss) { ss = want; cols = 0 }
+            settings.activeLevel = if (ss == 2) "sharp" else "fast"
+            return
+        }
+        perfT += dt; perfFrames++
+        if (perfT < perfWait) return
+        val fps = perfFrames / perfT
+        perfT = 0f; perfFrames = 0; perfWait = 2f
+        when {
+            fps < 26f && ss == 2 -> { ss = 1; cols = 0; autoLocked = true }
+            fps < 26f && !lite -> { lite = true; autoLocked = true }
+            fps > 52f && lite -> lite = false
+            fps > 56f && ss == 1 && !autoLocked -> { ss = 2; cols = 0 }
+        }
+        settings.activeLevel = (if (ss == 2) "sharp" else "fast") + if (lite) ", lite" else ""
     }
 
     private fun fullscreen() {

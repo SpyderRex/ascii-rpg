@@ -43,12 +43,15 @@ class GameVM(app: Application) : AndroidViewModel(app) {
     var cols by mutableIntStateOf(prefs.getInt("cols2", 160))
     var brightness by mutableFloatStateOf(prefs.getFloat("bright", 1f))
     var zoom by mutableFloatStateOf(prefs.getFloat("zoom", 1f))
+    var quality by mutableIntStateOf(prefs.getInt("quality", 0))
+    var backing by mutableFloatStateOf(prefs.getFloat("backing", 0.22f))
     var hasSave by mutableStateOf(saveFile.exists())
     var introPage by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
 
     init {
         settings.cols = cols; settings.brightness = brightness; settings.zoom = zoom
+        settings.quality = quality; settings.backing = backing
         viewModelScope.launch {
             val g = withContext(Dispatchers.Default) {
                 Game(77).also { val v = it.world.villages[0]; it.px = v.x - 1; it.py = v.y + 3; it.facing = 0; it.turn = 160 }
@@ -110,6 +113,8 @@ class GameVM(app: Application) : AndroidViewModel(app) {
 
     fun setQuality(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
     fun setBright(b: Float) { brightness = b; settings.brightness = b; prefs.edit().putFloat("bright", b).apply() }
+    fun changeQuality(q: Int) { quality = q; settings.quality = q; prefs.edit().putInt("quality", q).apply() }
+    fun changeBacking(b: Float) { backing = b; settings.backing = b; prefs.edit().putFloat("backing", b).apply() }
     fun changeZoom(z: Float) { zoom = z; settings.zoom = z; prefs.edit().putFloat("zoom", z).apply() }
 
     // ------------------------------------------------------------------ exploring

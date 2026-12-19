@@ -148,15 +148,33 @@ class Director {
     /** Called from the UI thread: animation triggers. kind: attack, hurt, cast, death, or "text:..."/"dmg:..." */
     fun trigger(actor: Int, kind: String) { pending.add(actor to kind) }
 
+    @Volatile private var building = Int.MIN_VALUE
+    @Volatile private var built: Pair<Int, WorldMesh>? = null
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "mesh").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
+    /** True while a new area is being built and nothing of it can be shown yet. */
+    @Volatile var loadingArea = false
+
+    /** Meshes are built on a worker thread so the screen never freezes; the old one shows until the new one is ready. */
     fun ensureMesh(): WorldMesh? {
         val s = snap ?: return null
-        if (s.mapKey != meshKey || mesh == null) {
-            mesh = WorldMesh(s.map)
-            meshKey = s.mapKey
-            states.clear()
-            camInit = false
+        built?.let { (k, m) ->
+            if (k == s.mapKey) {
+                val sameLevel = mesh != null && meshKey / 1000 == k / 1000
+                mesh = m; meshKey = k; built = null
+                if (!sameLevel) { states.clear(); camInit = false }
+            } else if (k != building) built = null
         }
-        return mesh
+        if (s.mapKey != meshKey && building != s.mapKey) {
+            val key = s.mapKey; val map = s.map
+            building = key
+            worker.execute {
+                val m = try { WorldMesh(map) } catch (e: Exception) { null }
+                if (m != null && building == key) built = key to m
+            }
+        }
+        val usable = mesh != null && meshKey / 1000 == s.mapKey / 1000
+        loadingArea = !usable
+        return if (usable) mesh else null
     }
 
     fun build(f: FrameData, dt: Float, aspect: Float) {

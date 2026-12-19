@@ -12,7 +12,7 @@ class GlyphTable(coverage: (Char) -> FloatArray) {
         /** characters with clean shapes for edges and silhouettes */
         const val SHAPES = " .,'`-_=:;~^\"/\\|()<>[]!+*LTVY7#@%&"
         /** brightness ramp for flat regions, dark to light */
-        const val RAMP = " .,:-=+*#%@"
+        const val RAMP = " .`,:;+*x#%@"
         const val ATLAS_COLS = 16
         const val ATLAS_ROWS = 6
         fun index(c: Char) = (c.code - 32).coerceIn(0, 94)

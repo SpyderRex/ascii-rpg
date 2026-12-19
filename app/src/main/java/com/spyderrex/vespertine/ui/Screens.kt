@@ -662,11 +662,24 @@ private fun SystemTab(vm: GameVM) {
             }
         }
     }
+    Text("Speed", color = Bone)
+    Text("Automatic starts fast and sharpens the picture if your phone has room to spare.", color = Dim, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        for ((q, name) in listOf(0 to "Automatic", 1 to "Fast", 2 to "Sharp")) {
+            OutlinedButton(onClick = { vm.changeQuality(q) }, modifier = Modifier.weight(1f)) {
+                Text(name, color = if (vm.quality == q) Gold else Bone, fontSize = 11.sp)
+            }
+        }
+    }
+    Text("Shadow behind characters (0 is pure ASCII on black)", color = Bone)
+    Slider(value = vm.backing, onValueChange = { vm.changeBacking(it) }, valueRange = 0f..0.5f)
     Text("Brightness", color = Bone)
     Slider(value = vm.brightness, onValueChange = { vm.setBright(it) }, valueRange = 0.6f..1.8f)
     Text("Camera distance", color = Bone)
     Slider(value = vm.zoom, onValueChange = { vm.changeZoom(it) }, valueRange = 0.6f..1.6f)
-    Text("%.0f frames per second".format(vm.settings.fps), color = Dim, fontSize = 12.sp)
+    var fpsText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (true) { fpsText = "%.0f frames per second  (%s)".format(vm.settings.fps, vm.settings.activeLevel); delay(500) } }
+    Text(fpsText, color = Dim, fontSize = 12.sp)
     Spacer(Modifier.height(14.dp))
     OutlinedButton(onClick = { vm.mode = Mode.HELP }, modifier = Modifier.fillMaxWidth()) { Text("How to play", color = Bone) }
     Spacer(Modifier.height(8.dp))

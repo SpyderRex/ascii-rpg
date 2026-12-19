@@ -72,7 +72,8 @@ vec3 lighting(vec3 albedo, vec3 n, vec3 wp, float emissive){
   float f = exp(-fd * uFogDensity);
   return mix(uFogCol, c, f);
 }
-vec4 finish(vec3 c){ return vec4(vec3(1.0) - exp(-max(c, vec3(0.0)) * uExposure), 1.0); }
+// alpha carries distance from the camera so the cell pass can find object outlines
+vec4 finish(vec3 c, vec3 wp){ return vec4(vec3(1.0) - exp(-max(c, vec3(0.0)) * uExposure), clamp(length(wp - uCamPos) / 60.0, 0.0, 0.98)); }
 """
 
     // ------------------------------------------------------------------ primitives
@@ -209,7 +210,7 @@ void main(){
   vec3 V = normalize(uCamPos - vWP);
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0);
   c += rim * (0.1 * (uSkyAmb * 6.0 + vec3(0.03)) + 0.12 * albedo);
-  fragColor = finish(c);
+  fragColor = finish(c, vWP);
 }
 """
 
@@ -253,7 +254,7 @@ void main(){
     float glint = smoothstep(0.82, 0.95, vnoise(vec2(p.x * 2.0 + uTime * 0.3, p.y * 18.0)));
     c += uSkyAmb * glint * 3.0;
     float fd = length(vWP - uCamPos);
-    fragColor = finish(mix(uFogCol, c, exp(-fd * uFogDensity)));
+    fragColor = finish(mix(uFogCol, c, exp(-fd * uFogDensity)), vWP);
     return;
   }
   if (m == 0) {                        // grass ground
@@ -292,7 +293,7 @@ void main(){
     float vein = abs(fbm(p * 0.6 + uTime * 0.03) - 0.5);
     if (vein < 0.02 * (uDread - 0.6) * 2.5) { albedo = vec3(0.5, 0.0, 0.02); emis = 0.8; }
   }
-  fragColor = finish(lighting(albedo, n, vWP, emis));
+  fragColor = finish(lighting(albedo, n, vWP, emis), vWP);
 }
 """
 
@@ -327,7 +328,7 @@ void main(){
   vec3 base = vIdx == 0 ? vec3(0.12, 0.26, 0.08) : vIdx == 1 ? vec3(0.16, 0.2, 0.1) : vIdx == 2 ? vec3(0.4, 0.38, 0.28) : vIdx == 3 ? vec3(0.3, 0.28, 0.26) : vec3(0.42, 0.32, 0.16);
   vec3 albedo = base * vShade * (0.35 + 0.95 * vT);
   vec3 c = lighting(albedo, vec3(0.0, 1.0, 0.0), vWP, 0.0);
-  fragColor = finish(c);
+  fragColor = finish(c, vWP);
 }
 """
 
@@ -388,47 +389,79 @@ uniform float uDirExp;
 uniform float uGlobalExp;
 uniform float uGain;
 uniform float uColorGain;
+uniform float uBlack;
+uniform float uOutline;
 out vec4 fragColor;
 
-vec3 regionRGB(vec2 cell, vec2 sub){
+vec4 region(vec2 cell, vec2 sub){
   vec2 uv = (cell * vec2(2.0, 3.0) + sub + 0.5) / (uGrid * vec2(2.0, 3.0));
-  return texture(uScene, uv).rgb;
+  return texture(uScene, uv);
 }
-float lum(vec3 c){ return pow(min(1.0, dot(c, vec3(0.2126, 0.7152, 0.0722)) * uGain), 0.8); }
+float lum(vec3 c){
+  float L = dot(c, vec3(0.2126, 0.7152, 0.0722)) * uGain;
+  return pow(clamp((L - uBlack) / (1.0 - uBlack), 0.0, 1.0), 0.85);
+}
+int matchGlyph(float t[6]){
+  float best = 1e9; int gi = 0;
+  for (int g = 0; g < 64; g++) {
+    if (g >= uGlyphCount) break;
+    vec4 a = uGA[g]; vec4 b = uGB[g];
+    float d = (a.x - t[0]) * (a.x - t[0]) + (a.y - t[1]) * (a.y - t[1]) + (a.z - t[2]) * (a.z - t[2])
+            + (a.w - t[3]) * (a.w - t[3]) + (b.x - t[4]) * (b.x - t[4]) + (b.y - t[5]) * (b.y - t[5]);
+    if (d < best) { best = d; gi = g; }
+  }
+  return gi;
+}
 
 void main(){
   vec2 cell = floor(gl_FragCoord.xy);
   // component order: L-top, R-top, L-mid, R-mid, L-bot, R-bot ; sub.y counts from the bottom
   vec3 rgb[6];
   float v[6];
-  float rawMax = 0.0, rawMin = 1.0, mean = 0.0;
+  float dep[6];
+  float rawMax = 0.0, rawMin = 1.0, mean = 0.0, dmin = 1.0, dmax = 0.0;
   for (int i = 0; i < 6; i++) {
     float sx = float(i - (i / 2) * 2);
     float sy = 2.0 - float(i / 2);
-    rgb[i] = regionRGB(cell, vec2(sx, sy));
-    v[i] = lum(rgb[i]);
+    vec4 s = region(cell, vec2(sx, sy));
+    rgb[i] = s.rgb; dep[i] = s.a;
+    v[i] = lum(s.rgb);
     rawMax = max(rawMax, v[i]); rawMin = min(rawMin, v[i]); mean += v[i];
+    dmin = min(dmin, s.a); dmax = max(dmax, s.a);
   }
   mean /= 6.0;
-  // cell colour: light-weighted average, normalised, scaled by brightness
+
+  // ---- object outlines: a jump in distance inside the cell
+  bool edge = uOutline > 0.0 && (dmax - dmin) > 0.022 + 0.09 * dmin;
+  float mid = 0.5 * (dmin + dmax);
+
   vec3 col = vec3(0.0); float ws = 0.0;
-  for (int i = 0; i < 6; i++) { float w = v[i] + 0.02; col += rgb[i] * w; ws += w; }
-  col /= ws;
-  // keep true brightness in the colour (dark stays dark), lift it and push saturation a little
+  for (int i = 0; i < 6; i++) {
+    float w = v[i] + 0.02;
+    if (edge) w = dep[i] < mid ? 1.0 : 0.0;   // outline takes the colour of the nearer thing
+    col += rgb[i] * w; ws += w;
+  }
+  col /= max(ws, 0.0001);
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(l), col, 1.25);
-  // tone-map the colour itself so brightness still varies, hue kept
+  col = mix(vec3(l), col, 1.3);
   float lc = max(l, 0.0001);
-  col *= uColorGain * pow(lc, 0.55) / lc;
+  float target = pow(clamp((lc * uGain - uBlack) / (1.0 - uBlack), 0.0, 1.0), 0.6);
+  col *= uColorGain * target / lc;
+  if (edge) col = col * (1.0 + 0.55 * uOutline) + vec3(0.06 * uOutline);
   float mxc = max(col.r, max(col.g, col.b));
   if (mxc > 1.0) col /= mxc;
-  col = max(col, vec3(0.04));
+  col = max(col, vec3(0.03));
 
   float glyph = 0.0;
-  if (rawMax < 0.045) {
+  if (edge) {
+    float t[6];
+    for (int i = 0; i < 6; i++) t[i] = dep[i] < mid ? 1.0 : 0.0;
+    glyph = uGB[matchGlyph(t)].z;
+    if (glyph < 0.5) glyph = 3.0;   // never blank on an outline: use '#'
+  } else if (rawMax < 0.04) {
     glyph = 0.0;
   } else if (rawMax - rawMin < uEdgeRel * rawMax || rawMax - rawMin < uEdgeAbs) {
-    int ri = int(clamp(floor(mean * 1.12 * float(uRampCount - 1) + 0.5), 0.0, float(uRampCount - 1)));
+    int ri = int(clamp(floor(mean * float(uRampCount - 1) + 0.5), 0.0, float(uRampCount - 1)));
     glyph = uRamp[ri];
   } else {
     float t[6];
@@ -437,24 +470,15 @@ void main(){
       float sx = float(i - (i / 2) * 2);
       float sy = 2.0 - float(i / 2);
       float m = v[i];
-      m = max(m, lum(regionRGB(cell, vec2(sx < 0.5 ? -1.0 : 2.0, sy))));
-      if (i < 2) m = max(m, lum(regionRGB(cell, vec2(sx, 3.0))));
-      if (i >= 4) m = max(m, lum(regionRGB(cell, vec2(sx, -1.0))));
+      m = max(m, lum(region(cell, vec2(sx < 0.5 ? -1.0 : 2.0, sy)).rgb));
+      if (i < 2) m = max(m, lum(region(cell, vec2(sx, 3.0)).rgb));
+      if (i >= 4) m = max(m, lum(region(cell, vec2(sx, -1.0)).rgb));
       t[i] = m > 0.0001 ? pow(v[i] / m, uDirExp) * m : 0.0;
       mxv = max(mxv, t[i]);
     }
-    if (mxv < 0.02) {
-      glyph = 0.0;
-    } else {
+    if (mxv >= 0.02) {
       for (int i = 0; i < 6; i++) t[i] = pow(t[i] / mxv, uGlobalExp) * mxv;
-      float best = 1e9;
-      for (int g = 0; g < 64; g++) {
-        if (g >= uGlyphCount) break;
-        vec4 a = uGA[g]; vec4 b = uGB[g];
-        float d = (a.x - t[0]) * (a.x - t[0]) + (a.y - t[1]) * (a.y - t[1]) + (a.z - t[2]) * (a.z - t[2])
-                + (a.w - t[3]) * (a.w - t[3]) + (b.x - t[4]) * (b.x - t[4]) + (b.y - t[5]) * (b.y - t[5]);
-        if (d < best) { best = d; glyph = b.z; }
-      }
+      glyph = uGB[matchGlyph(t)].z;
     }
   }
   fragColor = vec4(col, glyph / 255.0);
@@ -471,6 +495,7 @@ uniform vec2 uCellPx;
 uniform vec2 uOrigin;
 uniform vec2 uAtlasGrid;
 uniform vec3 uBg;
+uniform float uBacking;
 out vec4 fragColor;
 void main(){
   vec2 p = gl_FragCoord.xy - uOrigin;
@@ -480,12 +505,14 @@ void main(){
   vec4 ov = texelFetch(uOverlay, ivec2(cell), 0);
   vec4 cv = texelFetch(uCells, ivec2(cell), 0);
   float gi; vec3 col;
-  if (ov.a > 0.002) { gi = floor(ov.a * 255.0 + 0.5); col = ov.rgb; } else { gi = floor(cv.a * 255.0 + 0.5); col = cv.rgb; }
+  // a dim wash of the cell's own colour sits behind every character, so shapes read as solid
+  vec3 back = uBg + cv.rgb * uBacking;
+  if (ov.a > 0.002) { gi = floor(ov.a * 255.0 + 0.5); col = ov.rgb; back = uBg * 0.5; } else { gi = floor(cv.a * 255.0 + 0.5); col = cv.rgb; }
   float gx = mod(gi, uAtlasGrid.x);
   float gy = floor(gi / uAtlasGrid.x);
   vec2 auv = (vec2(gx, gy) + vec2(local.x, 1.0 - local.y)) / uAtlasGrid;
   float a = texture(uAtlas, auv).r;
-  fragColor = vec4(mix(uBg, col, a), 1.0);
+  fragColor = vec4(mix(back, col, a), 1.0);
 }
 """
 }
