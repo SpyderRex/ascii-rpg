@@ -150,6 +150,8 @@ class AsciiRenderer(private val director: Director, private val settings: Render
 
     // ================================================================ setup
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // a new context: forget ids from any old one so we never delete fresh objects by mistake
+        sceneFbo = 0; cellFbo = 0; sceneTex = 0; cellTex = 0; overlayTex = 0; sceneDepth = 0
         try {
             prim = Prog(Shaders.PRIM_VS, Shaders.PRIM_FS)
             shadowP = Prog(Shaders.PRIM_VS, Shaders.SHADOW_FS)
