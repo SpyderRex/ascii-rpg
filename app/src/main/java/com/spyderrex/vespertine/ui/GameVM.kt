@@ -149,7 +149,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
 
     /** Stick direction relative to the camera: 0 up (away), 1 right, 2 down (toward), 3 left. */
     fun stick(rel: Int) = guard("walk") {
-        if (canAct()) {
+        if (rel in 0..3 && canAct()) {
             val g = game!!
             g.walk((g.camDir + rel) % 4)
             afterAction()

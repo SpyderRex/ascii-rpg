@@ -350,11 +350,12 @@ private fun Joystick(vm: GameVM, modifier: Modifier) {
     var dir by remember { mutableIntStateOf(-1) }
     val lastStep = remember { longArrayOf(0L) }
     LaunchedEffect(dir) {
-        if (dir >= 0) {
+        val d = dir          // capture now: the live value turns -1 the moment the thumb lifts
+        if (d >= 0) {
             val wait = 230L - (System.currentTimeMillis() - lastStep[0])
             if (wait > 0) delay(wait)
             while (true) {
-                vm.stick(dir); lastStep[0] = System.currentTimeMillis()
+                vm.stick(d); lastStep[0] = System.currentTimeMillis()
                 delay(230)
             }
         }

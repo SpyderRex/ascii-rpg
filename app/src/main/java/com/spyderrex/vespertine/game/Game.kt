@@ -372,8 +372,9 @@ class Game(val seed: Int = 1337) {
     val dirY = intArrayOf(-1, 0, 1, 0)
 
     /** Walk one tile in a world direction, facing it. Used by the stick, which is relative to the camera. */
-    fun walk(d: Int): Boolean {
+    fun walk(dir: Int): Boolean {
         if (busy()) return false
+        val d = ((dir % 4) + 4) % 4
         val turned = facing != d
         facing = d
         val moved = step(0)
@@ -391,7 +392,8 @@ class Game(val seed: Int = 1337) {
     /** rel: 0 forward, 1 right, 2 back, 3 left. Sidesteps turn you to face where you walk. */
     fun step(rel: Int): Boolean {
         if (busy()) return false
-        val d = (facing + rel) % 4
+        facing = ((facing % 4) + 4) % 4
+        val d = (facing + rel + 4) % 4
         if (rel == 1 || rel == 3) facing = d
         val nx = px + dirX[d]; val ny = py + dirY[d]
         val e = entityAt(nx, ny)
