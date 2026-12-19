@@ -110,7 +110,7 @@ class GameVM(app: Application) : AndroidViewModel(app) {
 
     fun setQuality(c: Int) { cols = c; settings.cols = c; prefs.edit().putInt("cols2", c).apply() }
     fun setBright(b: Float) { brightness = b; settings.brightness = b; prefs.edit().putFloat("bright", b).apply() }
-    fun setZoom(z: Float) { zoom = z; settings.zoom = z; prefs.edit().putFloat("zoom", z).apply() }
+    fun changeZoom(z: Float) { zoom = z; settings.zoom = z; prefs.edit().putFloat("zoom", z).apply() }
 
     // ------------------------------------------------------------------ exploring
     /** Push the game state to the renderer and the UI. */

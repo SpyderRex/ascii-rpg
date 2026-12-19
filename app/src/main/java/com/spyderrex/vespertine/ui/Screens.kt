@@ -665,7 +665,7 @@ private fun SystemTab(vm: GameVM) {
     Text("Brightness", color = Bone)
     Slider(value = vm.brightness, onValueChange = { vm.setBright(it) }, valueRange = 0.6f..1.8f)
     Text("Camera distance", color = Bone)
-    Slider(value = vm.zoom, onValueChange = { vm.setZoom(it) }, valueRange = 0.6f..1.6f)
+    Slider(value = vm.zoom, onValueChange = { vm.changeZoom(it) }, valueRange = 0.6f..1.6f)
     Text("%.0f frames per second".format(vm.settings.fps), color = Dim, fontSize = 12.sp)
     Spacer(Modifier.height(14.dp))
     OutlinedButton(onClick = { vm.mode = Mode.HELP }, modifier = Modifier.fillMaxWidth()) { Text("How to play", color = Bone) }
